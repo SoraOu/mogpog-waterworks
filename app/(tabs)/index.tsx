@@ -13,6 +13,8 @@ import { getAllBarangays, searchAllAccounts } from '../../db/queries';
 import { Barangay, Account } from '../../types';
 import BarangayRow from '../../components/BarangayRow';
 import AccountRow from '../../components/AccountRow';
+import SyncBar from '../../components/SyncBar';
+import { refreshSyncState } from '../../lib/sync';
 import { Colors, Spacing, FontSize, Radius } from '../../constants/theme';
 
 type SearchMode = 'barangay' | 'account';
@@ -27,6 +29,7 @@ export default function HomeScreen() {
 
   const load = useCallback(() => {
     setBarangays(getAllBarangays());
+    refreshSyncState();
   }, []);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
@@ -78,6 +81,8 @@ export default function HomeScreen() {
           <Text style={styles.statLabel}>Pending</Text>
         </View>
       </View>
+
+      <SyncBar />
 
       {/* Search mode toggle */}
       <View style={styles.toggleRow}>

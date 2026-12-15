@@ -3,11 +3,13 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { initDb } from '../db/schema';
 import { Colors } from '../constants/theme';
+import { useAutoSync } from '../lib/sync';
 
 export default function RootLayout() {
   useEffect(() => {
     initDb();
   }, []);
+  useAutoSync();
 
   return (
     <>
