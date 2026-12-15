@@ -1,5 +1,5 @@
 import * as SQLite from 'expo-sqlite';
-import { billingStatus, computeAmount } from '../lib/billing';
+import { billingStatus, computeAmount, DEFAULT_TARIFF, getTariff, parseTariff, setTariff, Tariff } from '../lib/billing';
 
 let db: SQLite.SQLiteDatabase | null = null;
 
@@ -190,6 +190,65 @@ export function initDb(): void {
   }
 
   addSyncTracking(database);
+
+  // After the sync triggers exist, so recalculated amounts are marked to be sent.
+  applyStoredTariff(database);
+}
+
+// ---------------------------------------------------------------------------
+// Tariff: stored in settings ('tariff', same shape as the website's
+// wm_tariff_v1; missing = the website's defaults). 'tariff_applied' is the
+// tariff the saved amounts were calculated with. When the two differ, every
+// reading's amount is recalculated with the new tariff.
+// ---------------------------------------------------------------------------
+
+function readSetting(database: SQLite.SQLiteDatabase, key: string): string | null {
+  return database.getFirstSync<{ value: string }>('SELECT value FROM settings WHERE key = ?', [key])?.value ?? null;
+}
+
+function applyStoredTariff(database: SQLite.SQLiteDatabase): void {
+  try {
+    const stored = readSetting(database, 'tariff');
+    let raw: unknown = null;
+    try {
+      raw = stored ? JSON.parse(stored) : null;
+    } catch {
+      console.warn('[initDb] Stored tariff is not valid JSON; using the defaults');
+    }
+    setTariff(parseTariff(raw ?? DEFAULT_TARIFF));
+    recalculateIfTariffChanged(database);
+  } catch (e) {
+    console.warn('[initDb] Tariff setup failed; will retry on next launch', e);
+  }
+}
+
+function recalculateIfTariffChanged(database: SQLite.SQLiteDatabase): void {
+  const now = JSON.stringify(getTariff());
+  if (readSetting(database, 'tariff_applied') === now) return;
+  const rows = database.getAllSync<{
+    id: number; type: string; consumption: number | null; present_reading: number | null; remark: string | null; amount: number | null;
+  }>(`SELECT r.id, a.type, r.consumption, r.present_reading, r.remark, r.amount
+      FROM readings r JOIN accounts a ON a.id = r.account_id`);
+  database.withTransactionSync(() => {
+    for (const r of rows) {
+      const bill = billingStatus(r.type, r.consumption, r.present_reading, r.remark);
+      const amount = bill.kind === 'amount' ? bill.amount : null;
+      if (amount !== r.amount) database.runSync('UPDATE readings SET amount = ? WHERE id = ?', [amount, r.id]);
+    }
+    database.runSync(`INSERT OR REPLACE INTO settings (key, value) VALUES ('tariff_applied', ?)`, [now]);
+  });
+}
+
+/**
+ * Store a new tariff (e.g. downloaded from the website), use it from now on,
+ * and recalculate every saved reading with it.
+ */
+export function saveTariff(t: Tariff): void {
+  const database = getDb();
+  const parsed = parseTariff(t);
+  database.runSync(`INSERT OR REPLACE INTO settings (key, value) VALUES ('tariff', ?)`, [JSON.stringify(parsed)]);
+  setTariff(parsed);
+  recalculateIfTariffChanged(database);
 }
 
 // ---------------------------------------------------------------------------

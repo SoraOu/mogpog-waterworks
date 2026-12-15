@@ -1,54 +1,96 @@
 // ---------------------------------------------------------------------------
-// Water billing - the ONE place where the tariff lives.
-// Rates are the ones in the AMOUNT formula of the official WATER READING SYSTEM
-// workbook (sheet 1). Confirm them against the LGU's current rate schedule.
+// Water billing - the ONE place where the tariff lives in the app.
 //
-//   Residential: PHP 75 covers up to 12 m3, then PHP 12.50 per m3 above that.
-//   Commercial:  PHP 150 covers up to 12 m3, then PHP 15 per m3 above that.
-//   Zero usage still pays the minimum.
-//   A reading remarked "Blurred meter" cannot be read, so it is billed the flat
-//   minimum of its class.
-//   After the due date the bill is the current charges plus 15 percent.
+// The admin website (admin-system, js/card.js, "Rates & Penalty") is the
+// authority: the app copies its calculation exactly, including rounding.
+//
+//   For each class (Residential, Commercial):
+//     usage <= minCu       -> minAmt
+//     usage >  minCu       -> minAmt + (usage - minCu) * rate, to the centavo
+//   Negative usage: no amount ("Check reading").
+//   Any class other than Commercial is billed as Residential.
+//   Late penalty = pen percent of the amount, to the centavo.
+//   A reading remarked "Blurred meter" is billed the class's minimum charge.
+//
+// The numbers are not final yet. The website's defaults are used until the
+// real ones are set; later the app downloads them from the website (same
+// shape as its `wm_tariff_v1`). The app recalculates every saved reading
+// whenever the tariff changes (see db/schema.ts).
 // ---------------------------------------------------------------------------
 
-export const INCLUDED_CU_M = 12;
+export interface ClassRate {
+  /** cu.m covered by the minimum charge */
+  minCu: number;
+  /** minimum charge (PHP) */
+  minAmt: number;
+  /** PHP per cu.m above minCu */
+  rate: number;
+}
 
-/** Added to the current charges when the bill is paid after the due date. */
-export const AFTER_DUE_RATE = 0.15;
+/** Same shape as the website's `wm_tariff_v1`. */
+export interface Tariff {
+  /** late penalty, percent */
+  pen: number;
+  Residential: ClassRate;
+  Commercial: ClassRate;
+}
 
-export const RATES: Record<'RESIDENTIAL' | 'COMMERCIAL', { minimum: number; perCuM: number }> = {
-  RESIDENTIAL: { minimum: 75, perCuM: 12.5 },
-  COMMERCIAL: { minimum: 150, perCuM: 15 },
+/** The website's defaults (js/card.js DEF_T). */
+export const DEFAULT_TARIFF: Tariff = {
+  pen: 15,
+  Residential: { minCu: 10, minAmt: 50, rate: 12.5 },
+  Commercial: { minCu: 10, minAmt: 50, rate: 12.5 },
 };
 
-function rateFor(type: string | null | undefined) {
-  const t = String(type ?? '').trim().toUpperCase();
-  if (t === 'RESIDENTIAL') return RATES.RESIDENTIAL;
-  if (t === 'COMMERCIAL') return RATES.COMMERCIAL;
-  return null;
-}
+let current: Tariff = DEFAULT_TARIFF;
 
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
-}
-
-/** Amount for a consumption, or null when the account type is unknown or consumption is not a valid number. */
-export function computeAmount(type: string | null | undefined, consumption: number | null | undefined): number | null {
-  const rate = rateFor(type);
-  if (!rate || consumption == null || !isFinite(consumption)) return null;
-  if (consumption <= INCLUDED_CU_M) return rate.minimum;
-  return round2(rate.minimum + (consumption - INCLUDED_CU_M) * rate.perCuM);
+export function getTariff(): Tariff {
+  return current;
 }
 
 /**
- * The same arithmetic as the workbook's AMOUNT formula, INCLUDING its behaviour
- * for empty/negative usage (it bills the minimum). Used only to fill the cached
- * values of the exported workbook so file previews match what Excel shows.
+ * Turn stored/downloaded data into a Tariff, filling anything missing or
+ * invalid from the defaults (the website does the same).
  */
-export function workbookAmount(type: string | null | undefined, cu: number): number | 'Invalid Category' {
-  const rate = rateFor(type);
-  if (!rate) return 'Invalid Category';
-  return cu <= INCLUDED_CU_M ? rate.minimum : (cu - INCLUDED_CU_M) * rate.perCuM + rate.minimum;
+export function parseTariff(raw: unknown): Tariff {
+  const n = (v: unknown, d: number) => {
+    const x = typeof v === 'number' ? v : parseFloat(String(v ?? '').replace(/,/g, ''));
+    return isFinite(x) ? x : d;
+  };
+  const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>;
+  const cls = (k: 'Residential' | 'Commercial'): ClassRate => {
+    const c = o[k] && typeof o[k] === 'object' ? o[k] : {};
+    const d = DEFAULT_TARIFF[k];
+    return { minCu: n(c.minCu, d.minCu), minAmt: n(c.minAmt, d.minAmt), rate: n(c.rate, d.rate) };
+  };
+  return { pen: n(o.pen, DEFAULT_TARIFF.pen), Residential: cls('Residential'), Commercial: cls('Commercial') };
+}
+
+/** Use this tariff from now on (in memory; db/schema.ts stores it and recalculates readings). */
+export function setTariff(t: Tariff): void {
+  current = parseTariff(t);
+}
+
+/** The website's class rule: anything mentioning "commercial" is Commercial, everything else Residential. */
+export function classOf(type: string | null | undefined): 'Residential' | 'Commercial' {
+  return /commercial/i.test(String(type ?? '')) ? 'Commercial' : 'Residential';
+}
+
+/** Round to the centavo exactly like the website (r2 in js/card.js). */
+export function round2(n: number): number {
+  return Math.round((n + 1e-9) * 100) / 100;
+}
+
+/** Amount for a consumption, or null when consumption is missing, negative or not a number. */
+export function computeAmount(type: string | null | undefined, consumption: number | null | undefined): number | null {
+  if (consumption == null || !isFinite(consumption) || consumption < 0) return null;
+  const t = current[classOf(type)];
+  return consumption <= t.minCu ? round2(t.minAmt) : round2(t.minAmt + (consumption - t.minCu) * t.rate);
+}
+
+/** Minimum charge of the account's class (the flat amount for a blurred meter). */
+export function minimumCharge(type: string | null | undefined): number {
+  return round2(current[classOf(type)].minAmt);
 }
 
 export type BillingStatus =
@@ -66,10 +108,7 @@ export function billingStatus(
   remark?: string | null
 ): BillingStatus {
   if (remark === 'No reading') return { kind: 'none' };
-  if (remark === 'Blurred meter') {
-    const rate = rateFor(type);
-    return rate ? { kind: 'amount', amount: rate.minimum, flat: true } : { kind: 'none' };
-  }
+  if (remark === 'Blurred meter') return { kind: 'amount', amount: minimumCharge(type), flat: true };
   if (presentReading !== undefined && presentReading === null) return { kind: 'none' };
   if (consumption == null || !isFinite(consumption)) return { kind: 'none' };
   if (consumption < 0) return { kind: 'check' };
@@ -90,12 +129,15 @@ export function formatCuM(n: number): string {
   return String(Math.round(n * 1000) / 1000);
 }
 
+/** Late penalty: pen percent of the amount, to the centavo (penalty in js/card.js). */
+export function penalty(amount: number): number {
+  return Math.round(amount * current.pen + 1e-9) / 100;
+}
+
 /**
- * Amount to pay after the due date: current charges + 15 percent of them,
- * rounded to the nearest centavo (done in whole centavos to avoid float errors,
- * e.g. 79.50 -> 91.43). Applies to the current charges only.
+ * Amount to pay after the due date: current charges + the late penalty, as the
+ * website totals it (amount + penalty, to the centavo). Current charges only.
  */
 export function amountAfterDue(amount: number): number {
-  const centavos = Math.round(amount * 100);
-  return Math.round((centavos * (100 + AFTER_DUE_RATE * 100)) / 100) / 100;
+  return round2(amount + penalty(amount));
 }

@@ -493,6 +493,8 @@ export interface ExportAccount {
   remarks: string | null;
   januaryPast: number | null;
   present: (number | null)[]; // index 0 = January ... 11 = December
+  /** Flat amount of each "Blurred meter" month (no PRESENT is saved for those), else null. */
+  flatAmount: (number | null)[];
   /** The most recent month in the year that has a remark (reading notes), for the REMARKS cell. */
   monthRemark: { monthIndex: number; text: string } | null;
 }
@@ -558,6 +560,25 @@ export function getAccountsForExport(year: number, barangayId?: number): ExportA
     arr[idx] = r.present_reading;
   }
 
+  const flats = db.getAllSync<{ account_id: number; month: string; amount: number }>(`
+    SELECT r.account_id, r.month, r.amount
+    FROM readings r
+    JOIN accounts a ON a.id = r.account_id
+    WHERE r.month >= ? AND r.month <= ? AND r.remark = 'Blurred meter' AND r.amount IS NOT NULL
+    ${readWhere}
+  `, readParams);
+  const flatByAccount = new Map<number, (number | null)[]>();
+  for (const r of flats) {
+    const idx = parseInt(r.month.slice(5, 7), 10) - 1;
+    if (idx < 0 || idx > 11) continue;
+    let arr = flatByAccount.get(r.account_id);
+    if (!arr) {
+      arr = new Array<number | null>(12).fill(null);
+      flatByAccount.set(r.account_id, arr);
+    }
+    arr[idx] = r.amount;
+  }
+
   const noteParams: (string | number)[] = [first, last];
   let noteWhere = '';
   if (barangayId != null) {
@@ -592,6 +613,7 @@ export function getAccountsForExport(year: number, barangayId?: number): ExportA
     remarks: a.remarks,
     januaryPast: a.january_past,
     present: byAccount.get(a.id) ?? new Array<number | null>(12).fill(null),
+    flatAmount: flatByAccount.get(a.id) ?? new Array<number | null>(12).fill(null),
     monthRemark: latestNote.get(a.id) ?? null,
   }));
 }

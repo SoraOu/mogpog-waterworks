@@ -13,9 +13,10 @@ import {
   monthCols,
   monthToSheet,
   norm,
-  tariffAmount,
+  excelAmount,
   typeToSheet,
 } from './format';
+import { ClassRate, getTariff } from '../lib/billing';
 
 // ---------------------------------------------------------------------------
 // XML cell writers
@@ -52,10 +53,23 @@ function numCell(ref: string, style: number, n: number | null): string {
   return `<c r="${ref}" s="${style}"><v>${num(n)}</v></c>`;
 }
 
-function amountFormula(r: number, cuRef: string): string {
+/**
+ * AMOUNT formula: the admin website's calculation (lib/billing.ts), with the
+ * tariff in force at export time written into it.
+ *   PRESENT empty  -> the flat amount of a blurred-meter month, else blank
+ *   usage < 0      -> blank ("Check reading")
+ *   Commercial     -> minAmt up to minCu, then rate per cu.m, to the centavo
+ *   anything else  -> the same with the Residential numbers
+ * Returned XML-escaped: only "<" needs escaping inside <f>.
+ */
+function amountFormula(r: number, presRef: string, cuRef: string, flat: number | null): string {
+  const t = getTariff();
+  const calc = (c: ClassRate) =>
+    `ROUND(IF(${cuRef}&lt;=${num(c.minCu)},${num(c.minAmt)},${num(c.minAmt)}+(${cuRef}-${num(c.minCu)})*${num(c.rate)}),2)`;
+  const fallback = flat == null ? '""' : num(flat);
   return (
-    `IF($C${r}="RESIDENTIAL", IF(${cuRef}&lt;=12, 75, ((${cuRef}-12)*12.5)+75), ` +
-    `IF($C${r}="COMMERCIAL", IF(${cuRef}&lt;=12, 150, ((${cuRef}-12)*15)+150), "Invalid Category"))`
+    `IF(ISNUMBER(${presRef}),IF(${cuRef}&lt;0,"",` +
+    `IF(ISNUMBER(SEARCH("COMMERCIAL",$C${r})),${calc(t.Commercial)},${calc(t.Residential)})),${fallback})`
   );
 }
 
@@ -126,11 +140,13 @@ function buildRow(a: ExportAccount, r: number, year: number): string {
     const cu = (present ?? 0) - pastVal;
     c.push(`<c r="${cuRef}" s="${S.derived}"><f>${presRef}-${pastRef}</f><v>${num(cu)}</v></c>`);
 
-    const amt = tariffAmount(type, cu);
-    if (amt === 'Invalid Category') {
-      c.push(`<c r="${amtRef}" s="${S.amount}" t="str"><f>${amountFormula(r, cuRef)}</f><v>Invalid Category</v></c>`);
+    const flat = a.flatAmount[m] ?? null;
+    const f = amountFormula(r, presRef, cuRef, flat);
+    const amt = excelAmount(type, present, cu, flat);
+    if (amt === null) {
+      c.push(`<c r="${amtRef}" s="${S.amount}" t="str"><f>${f}</f><v></v></c>`);
     } else {
-      c.push(`<c r="${amtRef}" s="${S.amount}"><f>${amountFormula(r, cuRef)}</f><v>${num(amt)}</v></c>`);
+      c.push(`<c r="${amtRef}" s="${S.amount}"><f>${f}</f><v>${num(amt)}</v></c>`);
     }
   }
 
