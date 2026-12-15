@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View,
   FlatList,
@@ -14,7 +14,7 @@ import { Barangay, Account } from '../../types';
 import BarangayRow from '../../components/BarangayRow';
 import AccountRow from '../../components/AccountRow';
 import SyncBar from '../../components/SyncBar';
-import { refreshSyncState } from '../../lib/sync';
+import { refreshSyncState, useSyncState } from '../../lib/sync';
 import { Colors, Spacing, FontSize, Radius } from '../../constants/theme';
 
 type SearchMode = 'barangay' | 'account';
@@ -33,6 +33,10 @@ export default function HomeScreen() {
   }, []);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  // reload after a download from the website
+  const { lastDownloadAt } = useSyncState();
+  useEffect(() => { load(); }, [lastDownloadAt, load]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -127,7 +131,7 @@ export default function HomeScreen() {
           ListEmptyComponent={
             <View style={styles.empty}>
               <Text style={styles.emptyTitle}>No barangays yet</Text>
-              <Text style={styles.emptyBody}>Go to Import to load the subscriber list.</Text>
+              <Text style={styles.emptyBody}>Tap Sync now to download the subscriber list from the website.</Text>
             </View>
           }
         />

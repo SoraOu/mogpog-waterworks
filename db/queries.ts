@@ -1,6 +1,7 @@
 import { getDb } from './schema';
 import { Account, Barangay, Reading, ImportLog, StatusColor } from '../types';
 import { billingStatus } from '../lib/billing';
+import { scopeSql } from './scope';
 
 // --- Settings ------------------------------------------------------------
 export function getSetting(key: string): string | null {
@@ -116,6 +117,7 @@ export function getAllBarangays(): Barangay[] {
     FROM barangays b
     LEFT JOIN accounts a ON a.barangay_id = b.id
     LEFT JOIN readings r ON r.account_id = a.id AND r.month = ?
+    WHERE ${scopeSql()}
     GROUP BY b.id
     ORDER BY b.name
   `, [month]);
@@ -206,7 +208,7 @@ export function getAccountsByBarangay(
 
   const rows = db.getAllSync<AccountRow>(
     `${ACCOUNT_SELECT}
-     WHERE a.barangay_id = ?
+     WHERE a.barangay_id = ? AND ${scopeSql()}
      ORDER BY ${orderClause}`,
     [month, month, barangayId]
   );
@@ -220,7 +222,7 @@ export function searchAllAccounts(query: string): Account[] {
 
   const rows = db.getAllSync<AccountRow>(
     `${ACCOUNT_SELECT}
-     WHERE a.subscriber_name LIKE ?
+     WHERE a.subscriber_name LIKE ? AND ${scopeSql()}
      ORDER BY a.subscriber_name ASC, a.id ASC`,
     [month, month, `%${query}%`]
   );
@@ -321,7 +323,7 @@ export function deleteAccount(accountId: number): void {
 
 export function getAllBarangayNames(): { id: number; name: string }[] {
   const db = getDb();
-  return db.getAllSync<{ id: number; name: string }>('SELECT id, name FROM barangays ORDER BY name');
+  return db.getAllSync<{ id: number; name: string }>(`SELECT b.id, b.name FROM barangays b WHERE ${scopeSql()} ORDER BY b.name`);
 }
 
 export function createBarangay(name: string): number {
@@ -505,9 +507,9 @@ export function getAccountsForExport(year: number, barangayId?: number): ExportA
   const last = `${year}-12`;
 
   const accParams: (string | number)[] = [first];
-  let where = '';
+  let where = `WHERE ${scopeSql()}`;
   if (barangayId != null) {
-    where = 'WHERE a.barangay_id = ?';
+    where += ' AND a.barangay_id = ?';
     accParams.push(barangayId);
   }
 
@@ -620,7 +622,7 @@ export function getAccountsForExport(year: number, barangayId?: number): ExportA
 
 export function getAllBarangaysForExport(): { id: number; name: string }[] {
   const db = getDb();
-  return db.getAllSync<{ id: number; name: string }>('SELECT id, name FROM barangays ORDER BY name');
+  return db.getAllSync<{ id: number; name: string }>(`SELECT b.id, b.name FROM barangays b WHERE ${scopeSql()} ORDER BY b.name`);
 }
 
 // --- Stats ---------------------------------------------------------------
@@ -631,7 +633,9 @@ export function getOverallProgress(month: string): { total: number; done: number
       COUNT(a.id) AS total,
       COUNT(r.id) AS done
     FROM accounts a
+    JOIN barangays b ON b.id = a.barangay_id
     LEFT JOIN readings r ON r.account_id = a.id AND r.month = ?
+    WHERE ${scopeSql()}
   `, [month]);
   return row ?? { total: 0, done: 0 };
 }

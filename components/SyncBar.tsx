@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Alert } from 'react-native';
-import { useSyncState, syncNow } from '../lib/sync';
+import { useSyncState, syncNow, SyncResult } from '../lib/sync';
 import { Colors, Spacing, FontSize, Radius } from '../constants/theme';
 
 function timeAgo(iso: string | null): string {
@@ -13,46 +13,75 @@ function timeAgo(iso: string | null): string {
   return new Date(iso).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' });
 }
 
-/** "X not sent yet · last synced ..." with a Sync now button. */
+function resultMessage(r: SyncResult): string {
+  const parts: string[] = [];
+  if (r.download?.ok) {
+    const d = r.download.result;
+    parts.push(
+      `Downloaded from the website: ${d.created} new and ${d.updated} updated subscriber(s), ${d.readingsAdded} past reading(s) added.` +
+        (r.download.tariffUpdated ? ' The rates were updated and all amounts recalculated.' : '')
+    );
+  } else if (r.download && !r.download.ok) {
+    parts.push(`Could not download from the website: ${r.download.error}`);
+  }
+  if (!r.upload.ok) {
+    parts.push(`Could not send: ${r.upload.error}\nYour readings are safe on this phone and will be sent later.`);
+  } else if (!r.serverConnected) {
+    parts.push(`Sending readings is not set up yet. ${r.remaining} change(s) are saved on this phone and will be sent once it is.`);
+  } else if (r.remaining) {
+    parts.push(`${r.upload.sent} sent. ${r.remaining} still waiting; they will be sent later.`);
+  } else {
+    parts.push('All readings sent.');
+  }
+  return parts.join('\n\n');
+}
+
+/** Download / upload status with a Sync now button. */
 export default function SyncBar() {
   const s = useSyncState();
 
-  let line: string;
-  let color: string = Colors.textSecondary;
-  if (s.running) line = 'Sending…';
-  else if (!s.serverConnected) {
-    line = s.unsent ? `${s.unsent} change(s) saved on this phone · no server yet` : 'No server yet';
-  } else if (s.lastError) {
-    line = `${s.unsent} not sent yet · will retry (${s.lastError})`;
-    color = Colors.orange;
-  } else if (s.unsent) {
-    line = `${s.unsent} not sent yet · last synced ${timeAgo(s.lastSuccessAt)}`;
-    color = Colors.orange;
+  let down: string;
+  let downColor: string = Colors.textSecondary;
+  if (s.downloadError) {
+    down = `Website: not updated (${s.downloadError})`;
+    downColor = Colors.orange;
   } else {
-    line = `All sent · last synced ${timeAgo(s.lastSuccessAt)}`;
-    color = Colors.green;
+    down = `Website: updated ${timeAgo(s.lastDownloadAt)}`;
+    if (s.lastDownloadAt) downColor = Colors.green;
+  }
+
+  let up: string;
+  let upColor: string = Colors.textSecondary;
+  if (!s.serverConnected) {
+    up = s.unsent ? `${s.unsent} change(s) saved on this phone · sending not set up yet` : 'Sending not set up yet';
+  } else if (s.lastError) {
+    up = `${s.unsent} not sent yet · will retry (${s.lastError})`;
+    upColor = Colors.orange;
+  } else if (s.unsent) {
+    up = `${s.unsent} not sent yet · last sent ${timeAgo(s.lastSuccessAt)}`;
+    upColor = Colors.orange;
+  } else {
+    up = `All sent · last sent ${timeAgo(s.lastSuccessAt)}`;
+    upColor = Colors.green;
   }
 
   async function onPress() {
-    const r = await syncNow();
-    if (!r.ok) {
-      Alert.alert('Not sent', `Could not reach the server: ${r.error}\n\nYour readings are safe on this phone and will be sent later.`);
-    } else if (!r.serverConnected) {
-      Alert.alert(
-        'No server yet',
-        `The server is not connected yet. ${r.remaining} change(s) are saved on this phone and will be sent once it is.`
-      );
-    } else if (r.remaining) {
-      Alert.alert('Partly sent', `${r.sent} sent. ${r.remaining} still waiting; they will be sent later.`);
-    }
+    const r = await syncNow({ download: 'always' });
+    Alert.alert('Sync', resultMessage(r));
   }
 
   return (
     <View style={styles.bar}>
-      <View style={[styles.dot, { backgroundColor: color }]} />
-      <Text style={[styles.text, { color }]} numberOfLines={2}>
-        {line}
-      </Text>
+      <View style={styles.lines}>
+        <Text style={[styles.text, { color: downColor }]} numberOfLines={2}>
+          {s.running ? 'Syncing…' : down}
+        </Text>
+        {!s.running && (
+          <Text style={[styles.text, { color: upColor }]} numberOfLines={2}>
+            {up}
+          </Text>
+        )}
+      </View>
       <TouchableOpacity style={styles.btn} onPress={onPress} disabled={s.running} activeOpacity={0.85}>
         {s.running ? <ActivityIndicator size="small" color="#fff" /> : <Text style={styles.btnText}>Sync now</Text>}
       </TouchableOpacity>
@@ -71,8 +100,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
   },
-  dot: { width: 8, height: 8, borderRadius: Radius.full },
-  text: { flex: 1, fontSize: FontSize.sm, fontWeight: '600' },
+  lines: { flex: 1, gap: 2 },
+  text: { fontSize: FontSize.sm, fontWeight: '600' },
   btn: {
     backgroundColor: Colors.primary,
     borderRadius: Radius.md,

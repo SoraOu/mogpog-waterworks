@@ -27,7 +27,7 @@ export interface ImportResult {
  * from the PRESENT values: previous = latest earlier present reading, or the
  * account's opening reading for the first one. Same rule as the db layer.
  */
-function rechainAccount(accountId: number): void {
+export function rechainAccount(accountId: number): void {
   const db = getDb();
   const acc = db.getFirstSync<{ previous_reading: number | null; type: string }>(
     'SELECT previous_reading, type FROM accounts WHERE id = ?',

@@ -189,6 +189,19 @@ export function initDb(): void {
     console.warn('[initDb] Blurred-meter amount backfill failed; will retry on next launch');
   }
 
+  // The admin website's own id for the subscriber (wm_municipal_v1 record id),
+  // set when the account is downloaded from the website. Not unique-by-name.
+  try {
+    database.execSync(`ALTER TABLE accounts ADD COLUMN web_id TEXT`);
+  } catch {
+    // column already exists, ignore
+  }
+  try {
+    database.execSync(`CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_web_id ON accounts (web_id) WHERE web_id IS NOT NULL`);
+  } catch {
+    console.warn('[initDb] Could not create the web_id index');
+  }
+
   addSyncTracking(database);
 
   // After the sync triggers exist, so recalculated amounts are marked to be sent.
