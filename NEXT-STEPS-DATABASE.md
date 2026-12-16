@@ -24,8 +24,8 @@ To continue: `git fetch` then `git switch offline-sync`.
 - **Billing follows the website's formula** (`js/card.js`), also in the Excel export. Website defaults until
   the real rates are decided. Every saved reading is recalculated when the rates change.
 - **Outbox:** every reading has a permanent `uuid` and a "not sent yet" mark (SQLite triggers). The upload
-  goes to a **pretend server** (`lib/syncRemote.ts`) that sends nothing and marks nothing as sent, so no
-  reading is lost before the real upload exists.
+  goes to the website's new `readings` table (`SupabaseRemote` in `lib/syncRemote.ts`, added 2026-12-16).
+  A reading is only marked sent when the server saved it. See "Status" below.
 
 ## The goal now
 
@@ -46,92 +46,71 @@ their own table instead.
 5. The website (`admin-system`): work on a branch, never push or merge to its `main` without asking
    (its `CLAUDE.md`).
 
-## Step 1 - the `readings` table in Supabase (SQL)
+## Decisions (2026-12-16)
+- The phone writes only to the new `readings` table. The office **accepts** each phone reading into the
+  register card with one click (Accept). The phone never writes the card (`wm_cards_v1`).
+- If the card already has a present reading for that month, **the card wins**; the phone reading shows as
+  "⚠ phone: N" and staff change the card by hand if the phone is right.
 
-DRAFT - check it line by line before running. Names are suggestions.
+## Status
 
-```sql
--- Same barangay key as the website (nkB in js/auth.js) and the app (db/scope.ts):
--- "Brgy. Bangbang II" -> "BANGBANG2"
-create or replace function public.brgy_key(t text) returns text
-language sql immutable as $$
-  select regexp_replace(
-           regexp_replace(regexp_replace(regexp_replace(
-             regexp_replace(upper(coalesce(t, '')), '\m(BRGY|BARANGAY|BGY)\M\.?', ' ', 'g'),
-           '\mIII\M', '3', 'g'), '\mII\M', '2', 'g'), '\mI\M', '1', 'g'),
-         '[^A-Z0-9Ñ]+', '', 'g')
-$$;
+| Step | Where | State |
+|------|-------|-------|
+| 0. Backup | website Full Backup + export `app_data` | **to do, before step 1** |
+| 1. SQL | `supabase/001_readings.sql` (undo: `001_readings_undo.sql`, checks: `001_readings_check.sql`) | **run 2026-12-16, checks passed** |
+| 2. Phone sends readings | this repo, branch `offline-sync` (`SupabaseRemote` in `lib/syncRemote.ts`) | **tested on the phone 2026-12-16** |
+| 3. Card shows + Accept | `admin-system` `js/card.js` (merged to its `main`) | **live 2026-12-16, Accept tested** |
 
-create table if not exists public.readings (
-  uuid            uuid primary key,              -- the phone's readings.uuid
-  web_id          text not null,                 -- subscriber id in wm_municipal_v1 (= register card id)
-  brgy            text not null,                 -- barangay name, for the access rule
-  month           text not null check (month ~ '^\d{4}-\d{2}$'),
-  present_reading numeric,
-  previous_reading numeric,
-  consumption     numeric,
-  amount          numeric,
-  remark          text,                          -- No issue / Blurred meter / No occupant / ...
-  notes           text,
-  recorded_by     text,
-  date_recorded   text,
-  updated_at      timestamptz not null,          -- the phone's updated_at
-  deleted_at      timestamptz,                   -- deleting on the phone sets this (no hard delete)
-  sent_by         uuid not null default auth.uid(),
-  received_at     timestamptz not null default now()
-);
-create index if not exists readings_web_id_month on public.readings (web_id, month);
+Run date of `001_readings.sql`: **2026-12-16**. Checks (`001_readings_check.sql`): all passed 2026-12-16.
 
-alter table public.readings enable row level security;
+## Step 1 - run the SQL
+1. Back up (step 0).
+2. Supabase > SQL editor: paste `supabase/001_readings.sql`, Run.
+3. Open `supabase/001_readings_check.sql`, put in two real subscriber ids and the test barangay name, Run.
+   Every line must say PASS. It rolls back: nothing is saved.
+4. Table Editor > `readings`: confirm `authenticated` can select / insert / update and `anon` nothing.
 
--- helpers: the signed-in account's role and barangays (same app_metadata as the website)
-create or replace function public.my_role() returns text language sql stable as $$
-  select coalesce(auth.jwt() -> 'app_metadata' ->> 'role', 'admin')
-$$;
-create or replace function public.my_brgy_ok(b text) returns boolean language sql stable as $$
-  select public.my_role() = 'admin'
-      or (public.my_role() = 'reader' and exists (
-            select 1 from jsonb_array_elements_text(coalesce(auth.jwt() -> 'app_metadata' -> 'brgys', '[]'::jsonb)) x
-            where public.brgy_key(x) = public.brgy_key(b)))
-$$;
+What the SQL does (only adds; `app_data` is only READ by the trigger):
+- `readings` table, Row Level Security: Admin all barangays, Meter Reader only `app_metadata.brgys`,
+  Maintenance nothing, nobody deletes.
+- Trigger `readings_guard`: sets `brgy` from the subscriber in `wm_municipal_v1` (the phone cannot choose
+  it; unknown subscriber is refused), sets `sent_by` / `received_at` / `accepted_by` itself, keeps the newer
+  reading by `updated_at`, and clears `accepted_at` when the phone changes an accepted reading.
 
-create policy "read own barangays"   on public.readings for select to authenticated using (public.my_brgy_ok(brgy));
-create policy "insert own barangays" on public.readings for insert to authenticated with check (public.my_brgy_ok(brgy));
-create policy "update own barangays" on public.readings for update to authenticated
-  using (public.my_brgy_ok(brgy)) with check (public.my_brgy_ok(brgy));
--- no delete policy: nobody can delete rows (deleted_at is used instead)
-```
+## Step 2 - the phone (done on `offline-sync`)
+- `SupabaseRemote` is the active server. Until step 1 is run, Sync says "The website is not ready to
+  receive readings yet." and keeps every reading on the phone.
+- Readings of subscribers added only on the phone (no `web_id`) are not sent; the sync bar says
+  "not on the website yet" until the office adds the subscriber and the phone downloads it.
+- Accounts are not uploaded (the website owns subscriber details).
+- A refused row (e.g. subscriber deleted on the website) stays "not sent" with a message; the others go.
 
-Check after running: signed in as a reader, inserting a row for another barangay must fail; as admin, works.
+## Step 3 - the website (done on `admin-system` branch `phone-readings`)
+- Register card loads the subscriber's unaccepted phone readings (`readings`, by `web_id`).
+- Under Present Reading: "📱 N  [Accept]" for an empty month; "⚠ phone: N" when the card differs;
+  nothing when equal. Accept needs ✎ Edit; it fills Present Reading, adds the phone remark to Remarks
+  (never replaces), saves, and marks the reading `accepted_at` on the server.
+- `js/supabase-sync.js` exposes `window.SB_REST` (address + logged-in headers) for this.
 
-## Step 2 - the app sends readings (this repo, branch `offline-sync`)
+## Test end to end (after step 1)
+1. Phone: sign in as a test Meter Reader, save a reading, Sync now: row appears in Table Editor > `readings`,
+   sync bar says "All sent". Airplane mode: reading stays "not sent", goes on reconnect.
+2. Website (branch, local): open that subscriber's card: "📱 N Accept". ✎ Edit > Accept: amount is computed,
+   row gets `accepted_at`. A month that already has a different reading shows "⚠ phone: N", card unchanged.
 
-- `lib/syncRemote.ts`: add a `SupabaseRemote` (`isReal = true`) and make it the `activeRemote`.
-  - `push()`: `POST /rest/v1/readings?on_conflict=uuid` with headers `apikey`, `Authorization: Bearer <token
-    from lib/auth.ts getAccessToken()>`, `Prefer: resolution=merge-duplicates,return=minimal`.
-  - Only readings whose account has a `web_id` (came from the website) can be sent; send `brgy` and `web_id`
-    with each. Accounts created only on the phone: decide (show them as "not on the website yet").
-  - Accounts in the outbox: the website owns subscriber details, so do not upload them; just mark them sent.
-  - Deletions (`sync_deletions`): `PATCH readings?uuid=eq.<uuid>` with `deleted_at`.
-  - Return only what the server accepted; `markSent()` already keeps readings edited mid-upload pending.
-- Do not overwrite a newer row: send `updated_at` and only upsert when the phone's is newer (or accept
-  "last write wins" - decide).
-- Test with a reader account and a test barangay first.
-
-## Step 3 - the website shows the readings (`admin-system`, on a branch)
-
-- In the register card (`js/card.js`), load `readings` for the card's subscriber id (`web_id`) with the
-  logged-in session and show phone readings for months the card has no PRESENT reading yet
-  (e.g. in another colour, with "from the phone").
-- Decide: does the office **accept** a phone reading into the card (copy into `wm_cards_v1` by the staff,
-  one click), or does the card simply display it? Accepting keeps the office in control of billing.
-- Optional: a list "readings received today" on the dashboard.
+## Known limits / review notes
+- From 2027 the app's receipts do not include the card's balance brought forward (`CARRY_FROM` in card.js);
+  single-month amounts match.
+- `app_data` RLS (website README) only tells logged in from not: a logged-in reader can still read and
+  rewrite whole lists of every barangay. Not fixed by this work.
+- Role / barangay changes reach the database when the login refreshes (up to 1 hour).
+- Phone readings for a subscriber deleted on the website stay in `readings` (never shown: no card).
 
 ## Decisions still open
-- Phone reading vs. a different reading already on the website card for the same month: which wins?
 - Real rates and late penalty (then set them in the website's "Rates & Penalty"; the app downloads them).
 - The private key file `mogpog-admin-private.key.json` and `admin-tool/pass.txt` are committed to this repo:
   remove them from git and make a new key (see `CHANGES-encrypted-export.md`).
 - Store the login in the phone's secure storage (`expo-secure-store`, needs a rebuild) before wide rollout.
 - Write `CHANGES-offline-sync.md` for whoever installs the update (amounts change on first launch).
-- Merge `update_encrypted_export` and `offline-sync` into `main` once tested.
+- Merge `update_encrypted_export` and `offline-sync` into `main` once tested; `phone-readings` into the
+  website's `main` only after asking.

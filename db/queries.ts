@@ -1,6 +1,7 @@
-import { getDb } from './schema';
+import { getDb, SQL_NOW, SQL_UUID } from './schema';
 import { Account, Barangay, Reading, ImportLog, StatusColor } from '../types';
 import { billingStatus } from '../lib/billing';
+import { scopeSql } from './scope';
 
 // --- Settings ------------------------------------------------------------
 export function getSetting(key: string): string | null {
@@ -116,6 +117,7 @@ export function getAllBarangays(): Barangay[] {
     FROM barangays b
     LEFT JOIN accounts a ON a.barangay_id = b.id
     LEFT JOIN readings r ON r.account_id = a.id AND r.month = ?
+    WHERE ${scopeSql()}
     GROUP BY b.id
     ORDER BY b.name
   `, [month]);
@@ -153,6 +155,8 @@ interface AccountRow {
   remaining_balance: number | null;
   previous_reading: number | null; // opening reading
   remarks: string | null;
+  web_id: string | null;
+  delete_requested_at: string | null;
   derived_previous: number | null;
   remark: string | null; // this month's reading remark
   consumption: number | null;
@@ -174,6 +178,8 @@ function mapAccount(r: AccountRow): Account {
     previousReading: r.derived_previous,
     openingReading: r.previous_reading,
     remarks: r.remarks,
+    webId: r.web_id,
+    deleteRequestedAt: r.delete_requested_at,
     currentMonthStatus: deriveStatus(r.remark, !!r.has_reading, r.consumption),
   };
 }
@@ -206,7 +212,7 @@ export function getAccountsByBarangay(
 
   const rows = db.getAllSync<AccountRow>(
     `${ACCOUNT_SELECT}
-     WHERE a.barangay_id = ?
+     WHERE a.barangay_id = ? AND ${scopeSql()}
      ORDER BY ${orderClause}`,
     [month, month, barangayId]
   );
@@ -220,7 +226,7 @@ export function searchAllAccounts(query: string): Account[] {
 
   const rows = db.getAllSync<AccountRow>(
     `${ACCOUNT_SELECT}
-     WHERE a.subscriber_name LIKE ?
+     WHERE a.subscriber_name LIKE ? AND ${scopeSql()}
      ORDER BY a.subscriber_name ASC, a.id ASC`,
     [month, month, `%${query}%`]
   );
@@ -274,54 +280,59 @@ export function updateAccountDetails(accountId: number, params: {
   }
 }
 
-export function createAccount(params: {
-  barangayId: number;
-  subscriberName: string;
-  type: string;
-  lineStatus: string;
-  meterStatus: string;
-  previousReading?: number | null;
-  remarks?: string | null;
-}): number {
-  const db = getDb();
-  db.runSync(
-    `INSERT INTO accounts (barangay_id, subscriber_name, type, line_status, meter_status, previous_reading, remarks)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [
-      params.barangayId,
-      params.subscriberName,
-      params.type,
-      params.lineStatus,
-      params.meterStatus,
-      params.previousReading ?? null,
-      params.remarks ?? null,
-    ]
-  );
-  const row = db.getFirstSync<{ id: number }>('SELECT last_insert_rowid() AS id');
-  return row!.id;
-}
-
-// True when another account in the same barangay already has this exact name
-// (case-insensitive, trimmed). Used to WARN on add; duplicates are allowed.
-export function countAccountsWithName(barangayId: number, name: string): number {
-  const db = getDb();
-  const row = db.getFirstSync<{ n: number }>(
-    `SELECT COUNT(*) AS n FROM accounts
-     WHERE barangay_id = ? AND TRIM(subscriber_name) = TRIM(?) COLLATE NOCASE`,
-    [barangayId, name]
-  );
-  return row?.n ?? 0;
-}
-
 export function deleteAccount(accountId: number): void {
   const db = getDb();
   db.runSync('DELETE FROM readings WHERE account_id = ?', [accountId]);
   db.runSync('DELETE FROM accounts WHERE id = ?', [accountId]);
 }
 
+/**
+ * Remove an account and its readings from this phone only, without telling the
+ * server (no sync_deletions rows): used when the website no longer has the
+ * subscriber, or the Admin approved its delete request. Call inside a transaction
+ * or alone.
+ */
+export function removeAccountLocally(accountId: number): void {
+  const db = getDb();
+  const uuids = db
+    .getAllSync<{ uuid: string | null }>(
+      'SELECT uuid FROM readings WHERE account_id = ? UNION ALL SELECT uuid FROM accounts WHERE id = ?',
+      [accountId, accountId]
+    )
+    .map((r) => r.uuid)
+    .filter((u): u is string => !!u);
+  deleteAccount(accountId);
+  for (const u of uuids) db.runSync('DELETE FROM sync_deletions WHERE uuid = ?', [u]);
+}
+
+/** Ask the website Admin to delete this subscriber. The name stays until the Admin approves. */
+export function requestAccountDelete(accountId: number): void {
+  getDb().runSync(
+    `UPDATE accounts SET delete_request_uuid = ${SQL_UUID}, delete_requested_at = ${SQL_NOW}, delete_request_sent = 0
+     WHERE id = ? AND web_id IS NOT NULL AND delete_request_uuid IS NULL`,
+    [accountId]
+  );
+}
+
+/** Cancel a delete request. If the server already has it, it is withdrawn on the next Sync. */
+export function cancelAccountDelete(accountId: number): void {
+  const db = getDb();
+  db.withTransactionSync(() => {
+    const row = db.getFirstSync<{ u: string | null; sent: number }>(
+      'SELECT delete_request_uuid AS u, delete_request_sent AS sent FROM accounts WHERE id = ?',
+      [accountId]
+    );
+    if (row?.u && row.sent) db.runSync('INSERT OR IGNORE INTO request_withdrawals (uuid) VALUES (?)', [row.u]);
+    db.runSync(
+      `UPDATE accounts SET delete_request_uuid = NULL, delete_requested_at = NULL, delete_request_sent = 0 WHERE id = ?`,
+      [accountId]
+    );
+  });
+}
+
 export function getAllBarangayNames(): { id: number; name: string }[] {
   const db = getDb();
-  return db.getAllSync<{ id: number; name: string }>('SELECT id, name FROM barangays ORDER BY name');
+  return db.getAllSync<{ id: number; name: string }>(`SELECT b.id, b.name FROM barangays b WHERE ${scopeSql()} ORDER BY b.name`);
 }
 
 export function createBarangay(name: string): number {
@@ -493,6 +504,8 @@ export interface ExportAccount {
   remarks: string | null;
   januaryPast: number | null;
   present: (number | null)[]; // index 0 = January ... 11 = December
+  /** Flat amount of each "Blurred meter" month (no PRESENT is saved for those), else null. */
+  flatAmount: (number | null)[];
   /** The most recent month in the year that has a remark (reading notes), for the REMARKS cell. */
   monthRemark: { monthIndex: number; text: string } | null;
 }
@@ -503,9 +516,9 @@ export function getAccountsForExport(year: number, barangayId?: number): ExportA
   const last = `${year}-12`;
 
   const accParams: (string | number)[] = [first];
-  let where = '';
+  let where = `WHERE ${scopeSql()}`;
   if (barangayId != null) {
-    where = 'WHERE a.barangay_id = ?';
+    where += ' AND a.barangay_id = ?';
     accParams.push(barangayId);
   }
 
@@ -558,6 +571,25 @@ export function getAccountsForExport(year: number, barangayId?: number): ExportA
     arr[idx] = r.present_reading;
   }
 
+  const flats = db.getAllSync<{ account_id: number; month: string; amount: number }>(`
+    SELECT r.account_id, r.month, r.amount
+    FROM readings r
+    JOIN accounts a ON a.id = r.account_id
+    WHERE r.month >= ? AND r.month <= ? AND r.remark = 'Blurred meter' AND r.amount IS NOT NULL
+    ${readWhere}
+  `, readParams);
+  const flatByAccount = new Map<number, (number | null)[]>();
+  for (const r of flats) {
+    const idx = parseInt(r.month.slice(5, 7), 10) - 1;
+    if (idx < 0 || idx > 11) continue;
+    let arr = flatByAccount.get(r.account_id);
+    if (!arr) {
+      arr = new Array<number | null>(12).fill(null);
+      flatByAccount.set(r.account_id, arr);
+    }
+    arr[idx] = r.amount;
+  }
+
   const noteParams: (string | number)[] = [first, last];
   let noteWhere = '';
   if (barangayId != null) {
@@ -592,13 +624,14 @@ export function getAccountsForExport(year: number, barangayId?: number): ExportA
     remarks: a.remarks,
     januaryPast: a.january_past,
     present: byAccount.get(a.id) ?? new Array<number | null>(12).fill(null),
+    flatAmount: flatByAccount.get(a.id) ?? new Array<number | null>(12).fill(null),
     monthRemark: latestNote.get(a.id) ?? null,
   }));
 }
 
 export function getAllBarangaysForExport(): { id: number; name: string }[] {
   const db = getDb();
-  return db.getAllSync<{ id: number; name: string }>('SELECT id, name FROM barangays ORDER BY name');
+  return db.getAllSync<{ id: number; name: string }>(`SELECT b.id, b.name FROM barangays b WHERE ${scopeSql()} ORDER BY b.name`);
 }
 
 // --- Stats ---------------------------------------------------------------
@@ -609,7 +642,9 @@ export function getOverallProgress(month: string): { total: number; done: number
       COUNT(a.id) AS total,
       COUNT(r.id) AS done
     FROM accounts a
+    JOIN barangays b ON b.id = a.barangay_id
     LEFT JOIN readings r ON r.account_id = a.id AND r.month = ?
+    WHERE ${scopeSql()}
   `, [month]);
   return row ?? { total: 0, done: 0 };
 }

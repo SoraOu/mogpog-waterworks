@@ -35,6 +35,7 @@ export default function AccountRow({ account, onPress, onLongPress }: Props) {
           {account.previousReading !== null && (
             <Text style={styles.reading}>Prev: {account.previousReading} m³</Text>
           )}
+          {account.deleteRequestedAt && <Text style={styles.waiting}>⏳ Delete waiting</Text>}
         </View>
       </View>
       <Text style={styles.arrow}>›</Text>
@@ -59,5 +60,6 @@ const styles = StyleSheet.create({
   badge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: Radius.full },
   badgeText: { fontSize: FontSize.xs, color: '#fff', fontWeight: '600' },
   reading: { fontSize: FontSize.sm, color: Colors.textSecondary },
+  waiting: { fontSize: FontSize.sm, color: Colors.orange, fontWeight: '700' },
   arrow: { fontSize: 20, color: Colors.textMuted },
 });

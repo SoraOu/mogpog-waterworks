@@ -46,6 +46,10 @@ export interface Account {
   openingReading: number | null;
   /** Free-text remarks for the account (REMARKS column of the official workbook). */
   remarks: string | null;
+  /** The subscriber's id on the website; null = only on this phone. */
+  webId: string | null;
+  /** Set while a delete request waits for the website Admin. */
+  deleteRequestedAt: string | null;
   currentMonthStatus: StatusColor; // derived
 }
 

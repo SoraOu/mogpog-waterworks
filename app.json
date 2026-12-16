@@ -13,9 +13,9 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage":"./assets/android-icon-foreground.png",
-        "BackgroundImage":"#57bde2",
-        "monochromeImage":"./assets/android-icon-monochrome.png"
+        "backgroundImage": "./assets/android-icon-background.png",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.soraaaaaaaa.mogpogwaterworks"
@@ -27,15 +27,15 @@
     "plugins": [
       "expo-router",
       "expo-sqlite",
-        [
-          "expo-splash-screen",
-          {
-            "image": "./assets/splash-icon.png",
-            "imageWidth": 200,
-            "resizeMode": "contain",
-            "backgroundColor": "#57bde2"
-          }
-        ]
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#57bde2"
+        }
+      ]
     ],
     "extra": {
       "router": {},

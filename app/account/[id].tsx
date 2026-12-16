@@ -17,7 +17,10 @@ import {
   updateAccountDetails,
   deleteAccount,
   deleteReading,
+  requestAccountDelete,
+  cancelAccountDelete,
 } from '../../db/queries';
+import { refreshSyncState, syncNow } from '../../lib/sync';
 import { Account, Reading, LineStatus, MeterStatus } from '../../types';
 import StatusDot from '../../components/StatusDot';
 import { billingStatus, formatCuM, formatPeso } from '../../lib/billing';
@@ -104,22 +107,53 @@ export default function AccountDetailScreen() {
     load();
   }
 
+  // A name on the website is never deleted here directly: the website Admin
+  // must approve (supabase/002_account_requests.sql). A name only on this
+  // phone (not downloaded yet) is deleted at once.
   function handleDeleteAccount() {
+    if (!account!.webId) {
+      Alert.alert(
+        'Delete Account',
+        `Delete "${account!.subscriberName}" and all its readings? This cannot be undone.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Delete',
+            style: 'destructive',
+            onPress: () => {
+              deleteAccount(Number(id));
+              refreshSyncState();
+              router.back();
+            },
+          },
+        ]
+      );
+      return;
+    }
     Alert.alert(
-      'Delete Account',
-      `Delete "${account!.subscriberName}" and all its readings? This cannot be undone.`,
+      'Ask the office to delete?',
+      `"${account!.subscriberName}" stays on this phone, marked "Delete waiting", until the website Admin approves. Then it is removed from the website and this phone.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Delete',
+          text: 'Ask to delete',
           style: 'destructive',
           onPress: () => {
-            deleteAccount(Number(id));
-            router.back();
+            requestAccountDelete(Number(id));
+            refreshSyncState();
+            load();
+            syncNow({ download: 'never' }).catch(() => {});
           },
         },
       ]
     );
+  }
+
+  function handleCancelDelete() {
+    cancelAccountDelete(Number(id));
+    refreshSyncState();
+    load();
+    syncNow({ download: 'never' }).catch(() => {});
   }
 
   function handleDeleteReading(r: Reading) {
@@ -191,9 +225,18 @@ export default function AccountDetailScreen() {
             )}
             {account.remarks ? <InfoRow label="Remarks" value={account.remarks} /> : null}
           </View>
-          <TouchableOpacity style={styles.deleteAccountBtn} onPress={handleDeleteAccount}>
-            <Text style={styles.deleteAccountBtnText}>🗑 Delete Account</Text>
-          </TouchableOpacity>
+          {account.deleteRequestedAt ? (
+            <View style={styles.deleteWaiting}>
+              <Text style={styles.deleteWaitingText}>⏳ Delete waiting for the office</Text>
+              <TouchableOpacity style={styles.deleteAccountBtn} onPress={handleCancelDelete}>
+                <Text style={styles.cancelDeleteBtnText}>Cancel delete</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <TouchableOpacity style={styles.deleteAccountBtn} onPress={handleDeleteAccount}>
+              <Text style={styles.deleteAccountBtnText}>🗑 Delete Account</Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* Reading history */}
@@ -419,6 +462,9 @@ const styles = StyleSheet.create({
   infoValue: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.textPrimary },
   deleteAccountBtn: { marginTop: Spacing.sm, paddingVertical: Spacing.sm, alignItems: 'center' },
   deleteAccountBtnText: { color: Colors.red, fontWeight: '600', fontSize: FontSize.sm },
+  deleteWaiting: { marginTop: Spacing.sm, alignItems: 'center' },
+  deleteWaitingText: { color: Colors.orange, fontWeight: '700', fontSize: FontSize.sm },
+  cancelDeleteBtnText: { color: Colors.primary, fontWeight: '600', fontSize: FontSize.sm },
   sectionTitle: { fontSize: FontSize.lg, fontWeight: '700', color: Colors.textPrimary },
   emptyReadings: { padding: Spacing.lg, alignItems: 'center' },
   emptyText: { fontSize: FontSize.md, color: Colors.textMuted },

@@ -1,5 +1,5 @@
 import { AccountType, LineStatus, MeterStatus } from '../types';
-import { workbookAmount } from '../lib/billing';
+import { computeAmount } from '../lib/billing';
 
 // ---------------------------------------------------------------------------
 // Layout of sheet 1 ("WATER SUBSCRIBERS") of the official WATER READING SYSTEM
@@ -220,9 +220,15 @@ export function parseReading(raw: unknown): number | null {
   return parseFloat(s);
 }
 
-/** Value Excel shows in the AMOUNT cell (same rates as the app, see lib/billing.ts). Used for cached values only. */
-export function tariffAmount(type: string, cu: number): number | 'Invalid Category' {
-  return workbookAmount(type, cu);
+/**
+ * Value Excel shows in the AMOUNT cell (the formula written by exportWorkbook.ts,
+ * same rules as lib/billing.ts). Used for cached values only. null = blank cell.
+ *   PRESENT filled: usage < 0 -> blank, else the tariff.
+ *   PRESENT empty:  the flat amount for a blurred-meter month, else blank.
+ */
+export function excelAmount(type: string, present: number | null, cu: number, flat: number | null): number | null {
+  if (present == null) return flat;
+  return computeAmount(type, cu);
 }
 
 const MONTH_ABBR = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];

@@ -4,6 +4,7 @@ import { TouchableOpacity, Text } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { Colors } from '../../constants/theme';
 import { getSetting } from '../../db/queries';
+import { useCurrentUser } from '../../lib/auth';
 
 function TabIcon({ emoji, focused }: { emoji: string; focused: boolean }) {
   return (
@@ -16,6 +17,8 @@ function TabIcon({ emoji, focused }: { emoji: string; focused: boolean }) {
 export default function TabLayout() {
   const router = useRouter();
   const [readerName, setReaderName] = useState('Mogpog Waterworks');
+  // Only the Admin may import (as on the website)
+  const isAdmin = useCurrentUser()?.role === 'admin';
 
   useFocusEffect(
     useCallback(() => {
@@ -69,6 +72,7 @@ export default function TabLayout() {
         name="import"
         options={{
           title: 'Import',
+          href: isAdmin ? undefined : null,
           tabBarIcon: ({ focused }) => <TabIcon emoji="📥" focused={focused} />,
         }}
       />

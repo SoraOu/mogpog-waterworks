@@ -4,7 +4,7 @@ import { amountAfterDue, formatCuM, formatPeso } from '../lib/billing';
 
 // E-receipt laid out like sheet 2 ("WATER BILLING") of the official workbook:
 // header, subscriber block, billing dates, METER DETAILS, charges, reader, footer.
-// Due Date is left as a blank line for now. Amount After Due Date = current charges + 15 percent.
+// Due Date is left as a blank line for now. Amount After Due Date = current charges + the late penalty (lib/billing.ts).
 
 export interface ReceiptData {
   name: string;

@@ -1,5 +1,5 @@
 import * as SQLite from 'expo-sqlite';
-import { billingStatus, computeAmount } from '../lib/billing';
+import { billingStatus, computeAmount, DEFAULT_TARIFF, getTariff, parseTariff, setTariff, Tariff } from '../lib/billing';
 
 let db: SQLite.SQLiteDatabase | null = null;
 
@@ -187,5 +187,212 @@ export function initDb(): void {
     }
   } catch {
     console.warn('[initDb] Blurred-meter amount backfill failed; will retry on next launch');
+  }
+
+  // The admin website's own id for the subscriber (wm_municipal_v1 record id),
+  // set when the account is downloaded from the website. Not unique-by-name.
+  try {
+    database.execSync(`ALTER TABLE accounts ADD COLUMN web_id TEXT`);
+  } catch {
+    // column already exists, ignore
+  }
+  try {
+    database.execSync(`CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_web_id ON accounts (web_id) WHERE web_id IS NOT NULL`);
+  } catch {
+    console.warn('[initDb] Could not create the web_id index');
+  }
+
+  // Delete requests (supabase/002_account_requests.sql). Deleting a name that is
+  // on the website only marks it here; the website Admin approves or rejects.
+  //   delete_request_uuid   the request's id (also its id on the server)
+  //   delete_requested_at   when the reader asked
+  //   delete_request_sent   0 = not sent yet, 1 = the server has it
+  // request_withdrawals: requests the reader cancelled after sending, to tell the server.
+  // These are not data columns, so changing them does not mark the account 'pending'.
+  for (const col of ['delete_request_uuid TEXT', 'delete_requested_at TEXT', 'delete_request_sent INTEGER NOT NULL DEFAULT 0']) {
+    try {
+      database.execSync(`ALTER TABLE accounts ADD COLUMN ${col}`);
+    } catch {
+      // column already exists, ignore
+    }
+  }
+  try {
+    database.execSync(`CREATE TABLE IF NOT EXISTS request_withdrawals (uuid TEXT PRIMARY KEY)`);
+  } catch {
+    console.warn('[initDb] Could not create request_withdrawals');
+  }
+
+  addSyncTracking(database);
+
+  // After the sync triggers exist, so recalculated amounts are marked to be sent.
+  applyStoredTariff(database);
+}
+
+// ---------------------------------------------------------------------------
+// Tariff: stored in settings ('tariff', same shape as the website's
+// wm_tariff_v1; missing = the website's defaults). 'tariff_applied' is the
+// tariff the saved amounts were calculated with. When the two differ, every
+// reading's amount is recalculated with the new tariff.
+// ---------------------------------------------------------------------------
+
+function readSetting(database: SQLite.SQLiteDatabase, key: string): string | null {
+  return database.getFirstSync<{ value: string }>('SELECT value FROM settings WHERE key = ?', [key])?.value ?? null;
+}
+
+function applyStoredTariff(database: SQLite.SQLiteDatabase): void {
+  try {
+    const stored = readSetting(database, 'tariff');
+    let raw: unknown = null;
+    try {
+      raw = stored ? JSON.parse(stored) : null;
+    } catch {
+      console.warn('[initDb] Stored tariff is not valid JSON; using the defaults');
+    }
+    setTariff(parseTariff(raw ?? DEFAULT_TARIFF));
+    recalculateIfTariffChanged(database);
+  } catch (e) {
+    console.warn('[initDb] Tariff setup failed; will retry on next launch', e);
+  }
+}
+
+function recalculateIfTariffChanged(database: SQLite.SQLiteDatabase): void {
+  const now = JSON.stringify(getTariff());
+  if (readSetting(database, 'tariff_applied') === now) return;
+  const rows = database.getAllSync<{
+    id: number; type: string; consumption: number | null; present_reading: number | null; remark: string | null; amount: number | null;
+  }>(`SELECT r.id, a.type, r.consumption, r.present_reading, r.remark, r.amount
+      FROM readings r JOIN accounts a ON a.id = r.account_id`);
+  database.withTransactionSync(() => {
+    for (const r of rows) {
+      const bill = billingStatus(r.type, r.consumption, r.present_reading, r.remark);
+      const amount = bill.kind === 'amount' ? bill.amount : null;
+      if (amount !== r.amount) database.runSync('UPDATE readings SET amount = ? WHERE id = ?', [amount, r.id]);
+    }
+    database.runSync(`INSERT OR REPLACE INTO settings (key, value) VALUES ('tariff_applied', ?)`, [now]);
+  });
+}
+
+/**
+ * Store a new tariff (e.g. downloaded from the website), use it from now on,
+ * and recalculate every saved reading with it.
+ */
+export function saveTariff(t: Tariff): void {
+  const database = getDb();
+  const parsed = parseTariff(t);
+  database.runSync(`INSERT OR REPLACE INTO settings (key, value) VALUES ('tariff', ?)`, [JSON.stringify(parsed)]);
+  setTariff(parsed);
+  recalculateIfTariffChanged(database);
+}
+
+// ---------------------------------------------------------------------------
+// Offline sync groundwork.
+//
+// * Every account and reading gets a `uuid`: a random ID that never changes and
+//   that the server will use. The local integer `id` stays the app's own key.
+// * `sync_status` is 'pending' (changed on the phone, not sent yet) or 'synced'.
+//   `updated_at` is the time of the last change (UTC, ISO 8601).
+// * Deleted rows that had a uuid are written to `sync_deletions`, so the server
+//   can be told about them later.
+//
+// All of this is done by triggers inside SQLite, so every write in the app
+// (screens, import, re-chaining) is tracked without changing that code.
+// Only real data changes mark a row 'pending'; setting sync_status/updated_at
+// alone (what the sync code will do) does not.
+// Additive only: no existing column or row is changed except to fill the new columns.
+// ---------------------------------------------------------------------------
+
+/** A random version-4 UUID, generated by SQLite (evaluated once per row). */
+export const SQL_UUID = `lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' ||
+  substr(lower(hex(randomblob(2))), 2) || '-' ||
+  substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' ||
+  lower(hex(randomblob(6)))`;
+
+export const SQL_NOW = `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
+
+/** Columns whose change means the row must be sent again. */
+const ACCOUNT_DATA_COLUMNS = [
+  'barangay_id', 'subscriber_name', 'type', 'line_status', 'meter_status',
+  'year_last_payment', 'month_last_payment', 'remaining_balance', 'previous_reading', 'remarks',
+];
+const READING_DATA_COLUMNS = [
+  'account_id', 'month', 'previous_reading', 'present_reading', 'consumption',
+  'amount', 'remark', 'notes', 'recorded_by', 'date_recorded',
+];
+
+const changed = (cols: string[]) => cols.map((c) => `OLD.${c} IS NOT NEW.${c}`).join(' OR ');
+
+function addSyncTracking(database: SQLite.SQLiteDatabase): void {
+  for (const table of ['accounts', 'readings']) {
+    for (const col of ['uuid TEXT', "sync_status TEXT NOT NULL DEFAULT 'pending'", 'updated_at TEXT']) {
+      try {
+        database.execSync(`ALTER TABLE ${table} ADD COLUMN ${col}`);
+      } catch {
+        // column already exists, ignore
+      }
+    }
+  }
+
+  try {
+    database.execSync(`
+      CREATE TABLE IF NOT EXISTS sync_deletions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        entity TEXT NOT NULL,
+        uuid TEXT NOT NULL,
+        deleted_at TEXT NOT NULL
+      );
+    `);
+
+    // Existing rows (and any row a trigger somehow missed) get their uuid and time now.
+    database.withTransactionSync(() => {
+      for (const table of ['accounts', 'readings']) {
+        database.execSync(`UPDATE ${table} SET uuid = ${SQL_UUID} WHERE uuid IS NULL`);
+        database.execSync(`UPDATE ${table} SET updated_at = ${SQL_NOW} WHERE updated_at IS NULL`);
+      }
+    });
+
+    database.execSync(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_uuid ON accounts (uuid);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_readings_uuid ON readings (uuid);
+      CREATE INDEX IF NOT EXISTS idx_accounts_sync_status ON accounts (sync_status);
+      CREATE INDEX IF NOT EXISTS idx_readings_sync_status ON readings (sync_status);
+    `);
+
+    const tables: [string, string, string[]][] = [
+      ['accounts', 'account', ACCOUNT_DATA_COLUMNS],
+      ['readings', 'reading', READING_DATA_COLUMNS],
+    ];
+    for (const [table, entity, cols] of tables) {
+      database.execSync(`
+        CREATE TRIGGER IF NOT EXISTS trg_${table}_sync_insert
+        AFTER INSERT ON ${table}
+        BEGIN
+          UPDATE ${table}
+          SET uuid = COALESCE(NEW.uuid, ${SQL_UUID}),
+              sync_status = 'pending',
+              updated_at = ${SQL_NOW}
+          WHERE id = NEW.id;
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_${table}_sync_update
+        AFTER UPDATE ON ${table}
+        WHEN ${changed(cols)}
+        BEGIN
+          UPDATE ${table}
+          SET sync_status = 'pending',
+              updated_at = ${SQL_NOW}
+          WHERE id = NEW.id;
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_${table}_sync_delete
+        AFTER DELETE ON ${table}
+        WHEN OLD.uuid IS NOT NULL
+        BEGIN
+          INSERT INTO sync_deletions (entity, uuid, deleted_at)
+          VALUES ('${entity}', OLD.uuid, ${SQL_NOW});
+        END;
+      `);
+    }
+  } catch (e) {
+    console.warn('[initDb] Sync tracking setup failed; will retry on next launch', e);
   }
 }

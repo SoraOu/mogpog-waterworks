@@ -11,11 +11,28 @@ import {
 import { useRouter, useFocusEffect } from 'expo-router';
 import { getSetting, setSetting } from '../../db/queries';
 import { Colors, Spacing, FontSize, Radius } from '../../constants/theme';
+import { ROLE_LABEL, signOut, useCurrentUser } from '../../lib/auth';
+import { countUnsent } from '../../db/sync';
 
 export default function SettingsScreen() {
   const router = useRouter();
   const [readerName, setReaderName] = useState('');
   const [saved, setSaved] = useState(false);
+  const user = useCurrentUser();
+
+  function handleLogout() {
+    const unsent = countUnsent().total;
+    Alert.alert(
+      'Log out?',
+      (unsent
+        ? `${unsent} change(s) on this phone have not been sent yet. They stay on this phone and are sent after the next sign-in.\n\n`
+        : '') + 'Signing in again needs internet.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Log out', style: 'destructive', onPress: signOut },
+      ]
+    );
+  }
 
   useFocusEffect(
     useCallback(() => {
@@ -39,6 +56,22 @@ export default function SettingsScreen() {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      {user && (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Signed in</Text>
+          <Text style={styles.cardBody}>
+            {user.name} ({user.email}){'\n'}
+            {ROLE_LABEL[user.role]}
+            {user.role === 'reader'
+              ? ` · ${user.brgys.length ? user.brgys.join(', ') : 'no barangays assigned yet - ask the Admin'}`
+              : ' · all barangays'}
+          </Text>
+          <TouchableOpacity style={[styles.saveBtn, styles.logoutBtn]} onPress={handleLogout} activeOpacity={0.85}>
+            <Text style={styles.saveBtnText}>Log out</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Reader Name</Text>
         <Text style={styles.cardBody}>
@@ -104,6 +137,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   saveBtnDone: { backgroundColor: Colors.green },
+  logoutBtn: { backgroundColor: Colors.red },
   saveBtnText: { color: '#fff', fontWeight: '800', fontSize: FontSize.md },
   infoCard: {
     backgroundColor: Colors.surfaceAlt,

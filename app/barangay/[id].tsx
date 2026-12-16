@@ -119,12 +119,6 @@ export default function BarangayScreen() {
             </Text>
           </TouchableOpacity>
         </View>
-        <TouchableOpacity
-          style={styles.addBtn}
-          onPress={() => router.push(`/account/add?barangayId=${id}&barangayName=${encodeURIComponent(name ?? '')}`)}
-        >
-          <Text style={styles.addBtnText}>+ Add</Text>
-        </TouchableOpacity>
       </View>
 
       {/* Search */}
@@ -200,13 +194,6 @@ const styles = StyleSheet.create({
   sortBtnActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
   sortBtnText: { fontSize: FontSize.xs, color: Colors.textSecondary, fontWeight: '600' },
   sortBtnTextActive: { color: '#fff' },
-  addBtn: {
-    backgroundColor: Colors.accent,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm - 2,
-  },
-  addBtnText: { color: '#fff', fontWeight: '700', fontSize: FontSize.sm },
   searchWrap: {
     padding: Spacing.sm,
     backgroundColor: Colors.surface,
