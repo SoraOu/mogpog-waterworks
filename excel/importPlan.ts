@@ -42,7 +42,8 @@ function key(barangay: string, name: string): string {
  *      keeps two subscribers with the same name apart.
  *   2. Otherwise rows are matched by barangay + exact name (case/spacing
  *      ignored) ONLY when it is unambiguous: one row in the file and one
- *      account in the app. No account with that name -> create.
+ *      account in the app. No account with that name -> review (not
+ *      imported): names are added only on the website.
  *   3. Any other case (several rows and/or several accounts share the name,
  *      or an ID points at a different subscriber) goes to `review` and is not
  *      imported.
@@ -105,7 +106,10 @@ export function planImport(
   groups.forEach((group, k) => {
     const candidates = (byKey.get(k) ?? []).filter((id) => !usedIds.has(id));
     if (candidates.length === 0) {
-      for (const row of group) items.push({ row, action: 'create', accountId: null });
+      // Names come only from the website (decided 2026-12-16): never create one here.
+      for (const row of group) {
+        review.push({ row, reason: 'Not in the app. New names are added on the website, then downloaded by Sync.' });
+      }
     } else if (group.length === 1 && candidates.length === 1) {
       usedIds.add(candidates[0]);
       items.push({ row: group[0], action: 'update', accountId: candidates[0] });

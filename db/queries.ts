@@ -1,4 +1,4 @@
-import { getDb } from './schema';
+import { getDb, SQL_NOW, SQL_UUID } from './schema';
 import { Account, Barangay, Reading, ImportLog, StatusColor } from '../types';
 import { billingStatus } from '../lib/billing';
 import { scopeSql } from './scope';
@@ -155,6 +155,8 @@ interface AccountRow {
   remaining_balance: number | null;
   previous_reading: number | null; // opening reading
   remarks: string | null;
+  web_id: string | null;
+  delete_requested_at: string | null;
   derived_previous: number | null;
   remark: string | null; // this month's reading remark
   consumption: number | null;
@@ -176,6 +178,8 @@ function mapAccount(r: AccountRow): Account {
     previousReading: r.derived_previous,
     openingReading: r.previous_reading,
     remarks: r.remarks,
+    webId: r.web_id,
+    deleteRequestedAt: r.delete_requested_at,
     currentMonthStatus: deriveStatus(r.remark, !!r.has_reading, r.consumption),
   };
 }
@@ -276,49 +280,54 @@ export function updateAccountDetails(accountId: number, params: {
   }
 }
 
-export function createAccount(params: {
-  barangayId: number;
-  subscriberName: string;
-  type: string;
-  lineStatus: string;
-  meterStatus: string;
-  previousReading?: number | null;
-  remarks?: string | null;
-}): number {
-  const db = getDb();
-  db.runSync(
-    `INSERT INTO accounts (barangay_id, subscriber_name, type, line_status, meter_status, previous_reading, remarks)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [
-      params.barangayId,
-      params.subscriberName,
-      params.type,
-      params.lineStatus,
-      params.meterStatus,
-      params.previousReading ?? null,
-      params.remarks ?? null,
-    ]
-  );
-  const row = db.getFirstSync<{ id: number }>('SELECT last_insert_rowid() AS id');
-  return row!.id;
-}
-
-// True when another account in the same barangay already has this exact name
-// (case-insensitive, trimmed). Used to WARN on add; duplicates are allowed.
-export function countAccountsWithName(barangayId: number, name: string): number {
-  const db = getDb();
-  const row = db.getFirstSync<{ n: number }>(
-    `SELECT COUNT(*) AS n FROM accounts
-     WHERE barangay_id = ? AND TRIM(subscriber_name) = TRIM(?) COLLATE NOCASE`,
-    [barangayId, name]
-  );
-  return row?.n ?? 0;
-}
-
 export function deleteAccount(accountId: number): void {
   const db = getDb();
   db.runSync('DELETE FROM readings WHERE account_id = ?', [accountId]);
   db.runSync('DELETE FROM accounts WHERE id = ?', [accountId]);
+}
+
+/**
+ * Remove an account and its readings from this phone only, without telling the
+ * server (no sync_deletions rows): used when the website no longer has the
+ * subscriber, or the Admin approved its delete request. Call inside a transaction
+ * or alone.
+ */
+export function removeAccountLocally(accountId: number): void {
+  const db = getDb();
+  const uuids = db
+    .getAllSync<{ uuid: string | null }>(
+      'SELECT uuid FROM readings WHERE account_id = ? UNION ALL SELECT uuid FROM accounts WHERE id = ?',
+      [accountId, accountId]
+    )
+    .map((r) => r.uuid)
+    .filter((u): u is string => !!u);
+  deleteAccount(accountId);
+  for (const u of uuids) db.runSync('DELETE FROM sync_deletions WHERE uuid = ?', [u]);
+}
+
+/** Ask the website Admin to delete this subscriber. The name stays until the Admin approves. */
+export function requestAccountDelete(accountId: number): void {
+  getDb().runSync(
+    `UPDATE accounts SET delete_request_uuid = ${SQL_UUID}, delete_requested_at = ${SQL_NOW}, delete_request_sent = 0
+     WHERE id = ? AND web_id IS NOT NULL AND delete_request_uuid IS NULL`,
+    [accountId]
+  );
+}
+
+/** Cancel a delete request. If the server already has it, it is withdrawn on the next Sync. */
+export function cancelAccountDelete(accountId: number): void {
+  const db = getDb();
+  db.withTransactionSync(() => {
+    const row = db.getFirstSync<{ u: string | null; sent: number }>(
+      'SELECT delete_request_uuid AS u, delete_request_sent AS sent FROM accounts WHERE id = ?',
+      [accountId]
+    );
+    if (row?.u && row.sent) db.runSync('INSERT OR IGNORE INTO request_withdrawals (uuid) VALUES (?)', [row.u]);
+    db.runSync(
+      `UPDATE accounts SET delete_request_uuid = NULL, delete_requested_at = NULL, delete_request_sent = 0 WHERE id = ?`,
+      [accountId]
+    );
+  });
 }
 
 export function getAllBarangayNames(): { id: number; name: string }[] {

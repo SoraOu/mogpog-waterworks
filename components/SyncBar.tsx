@@ -19,7 +19,8 @@ function resultMessage(r: SyncResult): string {
     const d = r.download.result;
     parts.push(
       `Downloaded from the website: ${d.created} new and ${d.updated} updated subscriber(s), ${d.readingsAdded} past reading(s) added.` +
-        (r.download.tariffUpdated ? ' The rates were updated and all amounts recalculated.' : '')
+        (r.download.tariffUpdated ? ' The rates were updated and all amounts recalculated.' : '') +
+        (d.removed ? ` ${d.removed} name(s) not on the website were removed from this phone.` : '')
     );
   } else if (r.download && !r.download.ok) {
     parts.push(`Could not download from the website: ${r.download.error}`);
@@ -34,9 +35,10 @@ function resultMessage(r: SyncResult): string {
   } else {
     parts.push('All readings sent.');
   }
+  if (r.upload.ok && r.upload.notices.length) parts.push(r.upload.notices.join('\n'));
   if (r.notOnWebsite) {
     parts.push(
-      `${r.notOnWebsite} reading(s) are for subscribers added only on this phone. They are sent once the office adds the subscriber on the website.`
+      `${r.notOnWebsite} reading(s) are for subscribers that are not on the website. They cannot be sent.`
     );
   }
   return parts.join('\n\n');
@@ -88,6 +90,16 @@ export default function SyncBar() {
         {!s.running && (
           <Text style={[styles.text, { color: upColor }]} numberOfLines={2}>
             {up}
+          </Text>
+        )}
+        {!s.running && s.waitingDeletes > 0 && (
+          <Text style={[styles.text, { color: Colors.orange }]} numberOfLines={1}>
+            {s.waitingDeletes} delete(s) waiting for the office
+          </Text>
+        )}
+        {!s.running && !!s.notice && (
+          <Text style={[styles.text, { color: Colors.textSecondary }]} numberOfLines={2}>
+            {s.notice}
           </Text>
         )}
       </View>

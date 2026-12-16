@@ -4,6 +4,7 @@
 // file only reads that list and marks rows as sent.
 // ---------------------------------------------------------------------------
 import { getDb } from './schema';
+import { removeAccountLocally } from './queries';
 
 export interface PendingAccount {
   uuid: string;
@@ -60,6 +61,10 @@ export function countUnsent(): {
   readings: number;
   deletions: number;
   notOnWebsite: number;
+  /** Delete requests and cancellations not sent yet. */
+  requests: number;
+  /** Names marked "Delete waiting" (sent or not). */
+  waitingDeletes: number;
   total: number;
 } {
   const db = getDb();
@@ -70,7 +75,14 @@ export function countUnsent(): {
   const notOnWebsite = n(`
     SELECT COUNT(*) AS n FROM readings r JOIN accounts a ON a.id = r.account_id
     WHERE r.sync_status = 'pending' AND a.web_id IS NULL`);
-  return { accounts, readings, deletions, notOnWebsite, total: accounts + readings + deletions };
+  const requests =
+    n(`SELECT COUNT(*) AS n FROM accounts WHERE delete_request_uuid IS NOT NULL AND delete_request_sent = 0`) +
+    n(`SELECT COUNT(*) AS n FROM request_withdrawals`);
+  const waitingDeletes = n(`SELECT COUNT(*) AS n FROM accounts WHERE delete_request_uuid IS NOT NULL`);
+  return {
+    accounts, readings, deletions, notOnWebsite, requests, waitingDeletes,
+    total: accounts + readings + deletions + requests,
+  };
 }
 
 /** Everything waiting to be sent. Accounts come first so a reading's account is known to the server. */
@@ -120,4 +132,107 @@ export function markSent(sent: {
       db.runSync(`DELETE FROM sync_deletions WHERE id = ?`, [id]);
     }
   });
+}
+
+// ---------------------------------------------------------------------------
+// Delete requests (supabase/002_account_requests.sql).
+//
+//   Delete tapped ─▶ marked (sent = 0) ─Sync─▶ server has it (sent = 1)
+//                         │                          │ next Syncs: read its status
+//          Cancel ◀───────┘ (if sent: withdrawn      ├─ approved ─▶ name removed here
+//                           on the next Sync)        ├─ rejected ─▶ mark cleared, "office kept"
+//                                                    └─ pending  ─▶ wait
+// ---------------------------------------------------------------------------
+
+export interface DeleteRequest {
+  accountId: number;
+  uuid: string;
+  webId: string;
+  name: string;
+  requestedAt: string;
+  sent: boolean;
+}
+
+/** A request as the server has it. */
+export interface ServerRequest {
+  uuid: string;
+  web_id: string;
+  status: 'pending' | 'approved' | 'rejected' | 'withdrawn';
+  decided_at: string | null;
+}
+
+export function getDeleteRequests(): { requests: DeleteRequest[]; withdrawals: string[] } {
+  const db = getDb();
+  const requests = db
+    .getAllSync<{ accountId: number; uuid: string; webId: string; name: string; requestedAt: string; sent: number }>(`
+      SELECT id AS accountId, delete_request_uuid AS uuid, web_id AS webId, subscriber_name AS name,
+             delete_requested_at AS requestedAt, delete_request_sent AS sent
+      FROM accounts WHERE delete_request_uuid IS NOT NULL AND web_id IS NOT NULL`)
+    .map((r) => ({ ...r, sent: !!r.sent }));
+  const withdrawals = db.getAllSync<{ uuid: string }>('SELECT uuid FROM request_withdrawals').map((r) => r.uuid);
+  return { requests, withdrawals };
+}
+
+/** The server has these requests now (or a waiting one from another phone for the same person). */
+export function markRequestsSent(uuids: string[]): void {
+  const db = getDb();
+  for (const u of uuids) db.runSync('UPDATE accounts SET delete_request_sent = 1 WHERE delete_request_uuid = ?', [u]);
+}
+
+export function markWithdrawalsSent(uuids: string[]): void {
+  const db = getDb();
+  for (const u of uuids) db.runSync('DELETE FROM request_withdrawals WHERE uuid = ?', [u]);
+}
+
+/** The subscribers of these requests are no longer on the website: remove them here. */
+export function removeRequestedAccounts(uuids: string[]): void {
+  const db = getDb();
+  db.withTransactionSync(() => {
+    for (const u of uuids) {
+      const id = db.getFirstSync<{ id: number }>('SELECT id FROM accounts WHERE delete_request_uuid = ?', [u])?.id;
+      if (id !== undefined) removeAccountLocally(id);
+    }
+  });
+}
+
+/**
+ * Apply what the server says about the sent requests (all rows for their subscribers).
+ * Returns the names the office decided to keep, for a message.
+ */
+export function applyRequestStatuses(rows: ServerRequest[]): { removed: number; kept: string[] } {
+  const db = getDb();
+  const kept: string[] = [];
+  let removed = 0;
+  const sent = getDeleteRequests().requests.filter((r) => r.sent);
+  db.withTransactionSync(() => {
+    for (const r of sent) {
+      const forPerson = rows.filter((x) => x.web_id === r.webId);
+      const mine = forPerson.find((x) => x.uuid === r.uuid);
+      const clear = () =>
+        db.runSync(
+          `UPDATE accounts SET delete_request_uuid = NULL, delete_requested_at = NULL, delete_request_sent = 0 WHERE id = ?`,
+          [r.accountId]
+        );
+      if (forPerson.some((x) => x.status === 'approved')) {
+        removeAccountLocally(r.accountId);
+        removed++;
+      } else if (mine) {
+        if (mine.status === 'rejected') {
+          clear();
+          kept.push(r.name);
+        } else if (mine.status === 'withdrawn') {
+          clear();
+        } // pending: wait
+      } else if (forPerson.some((x) => x.status === 'pending')) {
+        // another phone's request for the same person is waiting: wait with it
+      } else if (forPerson.some((x) => x.status === 'rejected' && x.decided_at && x.decided_at >= r.requestedAt)) {
+        clear();
+        kept.push(r.name);
+      } else {
+        // the server has nothing for it: send it again
+        db.runSync('UPDATE accounts SET delete_request_sent = 0 WHERE id = ?', [r.accountId]);
+      }
+    }
+  });
+  return { removed, kept };
 }

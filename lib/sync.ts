@@ -4,6 +4,8 @@
 //      rates) - real, read-only, see db/websiteImport.ts.
 //   2. UPLOAD this phone's readings to the website's `readings` table
 //      (lib/syncRemote.ts, supabase/001_readings.sql). Never to app_data.
+//   3. DELETE REQUESTS: names the reader asked to delete go to the website
+//      Admin (supabase/002_account_requests.sql); their decisions come back.
 //
 // There is no "am I online?" check: the app simply tries. If the server cannot
 // be reached the attempt fails, nothing is lost or marked as sent, and it is
@@ -14,7 +16,17 @@
 // ---------------------------------------------------------------------------
 import { useEffect, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
-import { countUnsent, getOutbox, markSent, Outbox } from '../db/sync';
+import {
+  applyRequestStatuses,
+  countUnsent,
+  getDeleteRequests,
+  getOutbox,
+  markRequestsSent,
+  markSent,
+  markWithdrawalsSent,
+  Outbox,
+  removeRequestedAccounts,
+} from '../db/sync';
 import { getSetting, setSetting } from '../db/queries';
 import { saveTariff } from '../db/schema';
 import { applyWebsiteData, WebsiteImportResult } from '../db/websiteImport';
@@ -36,6 +48,10 @@ export interface SyncState {
   unsent: number;
   /** Of those: readings of subscribers that are only on this phone (cannot be sent). */
   notOnWebsite: number;
+  /** Names marked "Delete waiting" for the website Admin. */
+  waitingDeletes: number;
+  /** A message about the Admin's decisions, shown for a day ("The office kept ..."). */
+  notice: string | null;
   /** False while only the pretend server is connected. */
   serverConnected: boolean;
   lastSuccessAt: string | null;
@@ -47,7 +63,7 @@ export interface SyncState {
 
 export type SyncResult = {
   download: { ok: true; result: WebsiteImportResult; tariffUpdated: boolean } | { ok: false; error: string } | null;
-  upload: { ok: true; sent: number; refused: string[] } | { ok: false; error: string };
+  upload: { ok: true; sent: number; refused: string[]; notices: string[] } | { ok: false; error: string };
   remaining: number;
   /** Of `remaining`: readings of subscribers that are only on this phone. */
   notOnWebsite: number;
@@ -59,6 +75,8 @@ let state: SyncState = {
   running: false,
   unsent: 0,
   notOnWebsite: 0,
+  waitingDeletes: 0,
+  notice: null,
   serverConnected: getRemote().isReal,
   lastSuccessAt: null,
   lastError: null,
@@ -80,6 +98,8 @@ export function refreshSyncState(): void {
     setState({
       unsent: c.total,
       notOnWebsite: c.notOnWebsite,
+      waitingDeletes: c.waitingDeletes,
+      notice: currentNotice(),
       serverConnected: getRemote().isReal,
       lastSuccessAt: getSetting('sync_last_success_at'),
       lastError: getSetting('sync_last_error') || null,
@@ -100,6 +120,15 @@ export function useSyncState(): SyncState {
     },
     () => state
   );
+}
+
+const NOTICE_FOR_MS = 24 * 60 * 60 * 1000;
+
+function currentNotice(): string | null {
+  const text = getSetting('sync_notice');
+  const at = getSetting('sync_notice_at');
+  if (!text || !at || Date.now() - new Date(at).getTime() > NOTICE_FOR_MS) return null;
+  return text;
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -152,13 +181,43 @@ async function upload(): Promise<SyncResult['upload']> {
       sent += res.acceptedAccounts.length + res.acceptedReadings.length + res.acceptedDeletionIds.length;
       for (const m of res.errors ?? []) if (!errors.includes(m)) errors.push(m);
     }
+    const notices = await syncDeleteRequests(errors);
     if (remote.isReal) setSetting('sync_last_success_at', new Date().toISOString());
     setSetting('sync_last_error', errors.join(' '));
-    return { ok: true, sent, refused: errors };
+    return { ok: true, sent, refused: errors, notices };
   } catch (e) {
     setSetting('sync_last_error', errText(e));
     return { ok: false, error: errText(e) };
   }
+}
+
+// --- 3. delete requests --------------------------------------------------------------
+/** Send new requests and cancellations, then apply the Admin's decisions. Returns messages for the person. */
+async function syncDeleteRequests(errors: string[]): Promise<string[]> {
+  const remote = getRemote();
+  if (!remote.isReal) return [];
+  const { requests, withdrawals } = getDeleteRequests();
+  if (!requests.length && !withdrawals.length) return [];
+  const sender = getSetting('reader_name') || currentUser()?.name || '';
+  const res = await remote.sendDeleteRequests(requests, withdrawals, sender);
+  markRequestsSent(res.sent);
+  markWithdrawalsSent(res.withdrawn);
+  removeRequestedAccounts(res.gone);
+  for (const m of res.errors) if (!errors.includes(m)) errors.push(m);
+
+  const waiting = getDeleteRequests().requests.filter((r) => r.sent);
+  const decided = waiting.length
+    ? applyRequestStatuses(await remote.fetchRequests(waiting.map((r) => r.webId)))
+    : { removed: 0, kept: [] as string[] };
+  const notices: string[] = [];
+  const removed = decided.removed + res.gone.length;
+  if (removed) notices.push(`The office approved ${removed} delete request(s); removed from this phone.`);
+  if (decided.kept.length) notices.push(`The office kept: ${decided.kept.join(', ')}.`);
+  if (notices.length) {
+    setSetting('sync_notice', notices.join(' '));
+    setSetting('sync_notice_at', new Date().toISOString());
+  }
+  return notices;
 }
 
 // --- both ------------------------------------------------------------------------

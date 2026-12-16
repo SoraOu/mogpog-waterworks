@@ -14,11 +14,16 @@
 //     barangay + same name of an account not yet linked; otherwise a new account.
 //   * Readings from the register cards only FILL months the phone has no
 //     reading for. Readings saved on the phone are never overwritten.
-//   * Nothing is deleted: a subscriber removed on the website stays on the phone.
+//   * Names come only from the website (decided 2026-12-16): after a good
+//     download, a phone name that is not on the website (no web_id, or a
+//     web_id the website no longer has) is removed with its readings.
+//     Never when the list is empty or unreadable, so a failed download
+//     cannot wipe the phone. Nothing is sent to the server for these.
 //   * What came from the website is marked 'synced' (it is already there).
 // ---------------------------------------------------------------------------
 import { getDb } from './schema';
 import { rechainAccount } from './officialImport';
+import { removeAccountLocally } from './queries';
 import { brgyKey, inScope } from './scope';
 import { MONTH_NAMES, monthNumber, norm, sheetToLine, sheetToMeter, sheetToType, squash } from '../excel/format';
 
@@ -29,6 +34,8 @@ export interface WebsiteImportResult {
   barangaysCreated: number;
   /** Subscribers outside the account's barangays (not downloaded). */
   skipped: number;
+  /** Names removed from the phone because the website does not have them. */
+  removed: number;
 }
 
 type Rec = Record<string, unknown>;
@@ -70,7 +77,7 @@ function cardRows(card: unknown): { initial: number | null; rows: CardRow[] } {
 
 export function applyWebsiteData(municipal: unknown, cards: unknown): WebsiteImportResult {
   const db = getDb();
-  const result: WebsiteImportResult = { created: 0, updated: 0, readingsAdded: 0, barangaysCreated: 0, skipped: 0 };
+  const result: WebsiteImportResult = { created: 0, updated: 0, readingsAdded: 0, barangaysCreated: 0, skipped: 0, removed: 0 };
   const list = (Array.isArray(municipal) ? municipal : []) as Rec[];
   const cardMap = (cards && typeof cards === 'object' && !Array.isArray(cards) ? cards : {}) as Rec;
 
@@ -180,6 +187,17 @@ export function applyWebsiteData(municipal: unknown, cards: unknown): WebsiteImp
     // What came from the website is already there: not "changed on this phone".
     for (const id of touched) db.runSync(`UPDATE accounts SET sync_status = 'synced' WHERE id = ?`, [id]);
     for (const id of addedReadingIds) db.runSync(`UPDATE readings SET sync_status = 'synced' WHERE id = ?`, [id]);
+
+    // Names not on the website are removed (see the rules above). Only when the
+    // website sent a real list: at least one subscriber with an id.
+    const websiteIds = new Set(list.map((r) => text(r.id)).filter((id): id is string => !!id));
+    if (websiteIds.size > 0) {
+      for (const a of db.getAllSync<{ id: number; web_id: string | null }>('SELECT id, web_id FROM accounts')) {
+        if (a.web_id && websiteIds.has(a.web_id)) continue;
+        removeAccountLocally(a.id);
+        result.removed++;
+      }
+    }
   });
 
   return result;

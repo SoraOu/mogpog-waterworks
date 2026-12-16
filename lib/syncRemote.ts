@@ -7,7 +7,7 @@
 // The real server is SupabaseRemote: readings go to the `readings` table
 // (supabase/001_readings.sql), never to the website's app_data.
 // ---------------------------------------------------------------------------
-import type { Outbox, PendingReading } from '../db/sync';
+import type { DeleteRequest, Outbox, PendingReading, ServerRequest } from '../db/sync';
 import { getAccessToken } from './auth';
 import { request, ServerRefused, SUPABASE_KEY } from './website';
 
@@ -28,6 +28,20 @@ export interface SyncRemote {
   readonly isReal: boolean;
   /** Send changes. Throws when the server cannot be reached; nothing is marked sent then. */
   push(outbox: Outbox): Promise<PushResult>;
+  /** Send new delete requests and cancellations. Throws when the server cannot be reached. */
+  sendDeleteRequests(requests: DeleteRequest[], withdrawals: string[], senderName: string): Promise<RequestsResult>;
+  /** Every request on the server for these subscribers (to learn the Admin's decisions). */
+  fetchRequests(webIds: string[]): Promise<ServerRequest[]>;
+}
+
+export interface RequestsResult {
+  /** Requests the server has now (or that joined another phone's waiting request for the same person). */
+  sent: string[];
+  /** Requests whose subscriber is no longer on the website: remove the name here. */
+  gone: string[];
+  /** Cancellations the server took (or that no longer matter). */
+  withdrawn: string[];
+  errors: string[];
 }
 
 /**
@@ -56,6 +70,15 @@ export class PretendServer implements SyncRemote {
       acceptedDeletionIds: outbox.deletions.map((d) => d.id),
     };
   }
+
+  async sendDeleteRequests(): Promise<RequestsResult> {
+    if (this.opts.offline) throw new Error('No internet connection');
+    return { sent: [], gone: [], withdrawn: [], errors: [] };
+  }
+
+  async fetchRequests(): Promise<ServerRequest[]> {
+    return [];
+  }
 }
 
 /** Supabase error code from 001_readings.sql: the subscriber is not in the website's list. */
@@ -67,6 +90,7 @@ const NOT_ON_WEBSITE = 'P0002';
  *   sets the barangay from the website's list and refuses other barangays.
  * - Readings of accounts that are only on this phone (no web_id) are not sent.
  * - Accounts are not uploaded: the website owns subscriber details. They are only marked sent.
+ * - Deleting a name is a request to the website Admin (sendDeleteRequests), never a direct delete.
  * - A deleted reading is marked with deleted_at on the server (nothing is erased there).
  */
 export class SupabaseRemote implements SyncRemote {
@@ -101,6 +125,84 @@ export class SupabaseRemote implements SyncRemote {
       acceptedDeletionIds,
       errors: errors.length ? errors : undefined,
     };
+  }
+
+  /**
+   * Delete requests go to `account_requests` (supabase/002_account_requests.sql).
+   * New ones are inserted (a resend of one the server has is ignored); a cancel is
+   * a PATCH that only changes a request still waiting. The server sets the
+   * barangay and name from the website's list and refuses other barangays.
+   */
+  async sendDeleteRequests(requests: DeleteRequest[], withdrawals: string[], senderName: string): Promise<RequestsResult> {
+    const out: RequestsResult = { sent: [], gone: [], withdrawn: [], errors: [] };
+    if (!requests.length && !withdrawals.length) return out;
+    const token = await getAccessToken();
+    const headers = { ...this.headers(token), Prefer: 'resolution=ignore-duplicates,return=minimal' };
+    for (const r of requests.filter((x) => !x.sent)) {
+      const res = await request('/rest/v1/account_requests?on_conflict=uuid', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ uuid: r.uuid, kind: 'delete', web_id: r.webId, brgy: '', name: '', sent_name: senderName || null, updated_at: r.requestedAt }),
+      });
+      if (res.ok) {
+        out.sent.push(r.uuid);
+        continue;
+      }
+      const body = await this.body(res);
+      if (body.code === '23505') out.sent.push(r.uuid); // another phone already asked: wait for that decision
+      else if (body.code === NOT_ON_WEBSITE) out.gone.push(r.uuid);
+      else if (this.requestRefused(res, body, out.errors)) return out; // whole server problem: stop
+    }
+    for (const u of withdrawals) {
+      const res = await request(`/rest/v1/account_requests?uuid=eq.${encodeURIComponent(u)}&status=eq.pending`, {
+        method: 'PATCH',
+        headers: this.headers(token),
+        body: JSON.stringify({ status: 'withdrawn', updated_at: new Date().toISOString() }),
+      });
+      if (res.ok) out.withdrawn.push(u); // 0 rows changed = already decided: nothing more to do
+      else if (this.requestRefused(res, await this.body(res), out.errors)) return out;
+    }
+    return out;
+  }
+
+  async fetchRequests(webIds: string[]): Promise<ServerRequest[]> {
+    if (!webIds.length) return [];
+    const token = await getAccessToken();
+    const list = webIds.map((w) => `"${w.replace(/"/g, '')}"`).join(',');
+    const res = await request(
+      `/rest/v1/account_requests?select=uuid,web_id,status,decided_at&web_id=in.(${encodeURIComponent(list)})`,
+      { method: 'GET', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${token}` } }
+    );
+    if (!res.ok) return []; // not ready yet (404) or refused: the requests just keep waiting
+    return (await res.json()) as ServerRequest[];
+  }
+
+  private async body(res: Response): Promise<{ code?: string; message?: string }> {
+    try {
+      return await res.json();
+    } catch {
+      return {};
+    }
+  }
+
+  /** A refused delete request: add a message. Returns true when the whole server refuses (stop trying). */
+  private requestRefused(res: Response, body: { code?: string }, errors: string[]): boolean {
+    let msg: string;
+    let stop = false;
+    if (res.status === 401) {
+      msg = 'The website refused this login. Sign out and sign in again.';
+      stop = true;
+    } else if (res.status === 404 || body.code === '42P01' || body.code === 'PGRST205') {
+      msg = 'The website is not ready for delete requests yet.';
+      stop = true;
+    } else if (res.status === 403 || body.code === '42501') {
+      msg = 'This account may not ask to delete names in that barangay.';
+    } else {
+      msg = `The website refused a delete request (error ${res.status}).`;
+      stop = res.status >= 500;
+    }
+    if (!errors.includes(msg)) errors.push(msg);
+    return stop;
   }
 
   private headers(token: string): Record<string, string> {
