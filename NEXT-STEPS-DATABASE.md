@@ -58,8 +58,8 @@ their own table instead.
 |------|-------|-------|
 | 0. Backup | website Full Backup + export `app_data` | **to do, before step 1** |
 | 1. SQL | `supabase/001_readings.sql` (undo: `001_readings_undo.sql`, checks: `001_readings_check.sql`) | **run 2026-12-16, checks passed** |
-| 2. Phone sends readings | this repo, branch `offline-sync` (`SupabaseRemote` in `lib/syncRemote.ts`) | written, mock-tested |
-| 3. Card shows + Accept | `admin-system`, branch `phone-readings` (`js/card.js`) | written, not pushed |
+| 2. Phone sends readings | this repo, branch `offline-sync` (`SupabaseRemote` in `lib/syncRemote.ts`) | **tested on the phone 2026-12-16** |
+| 3. Card shows + Accept | `admin-system` `js/card.js` (merged to its `main`) | **live 2026-12-16, Accept tested** |
 
 Run date of `001_readings.sql`: **2026-12-16**. Checks (`001_readings_check.sql`): all passed 2026-12-16.
 
