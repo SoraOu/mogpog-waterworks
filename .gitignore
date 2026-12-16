@@ -39,3 +39,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# secrets: never commit (the private key opens every encrypted export)
+*.key.json
+admin-tool/pass.txt

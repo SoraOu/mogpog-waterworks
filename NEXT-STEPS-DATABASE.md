@@ -108,8 +108,9 @@ What the SQL does (only adds; `app_data` is only READ by the trigger):
 
 ## Decisions still open
 - Real rates and late penalty (then set them in the website's "Rates & Penalty"; the app downloads them).
-- The private key file `mogpog-admin-private.key.json` and `admin-tool/pass.txt` are committed to this repo:
-  remove them from git and make a new key (see `CHANGES-encrypted-export.md`).
+- The private key file `mogpog-admin-private.key.json` and `admin-tool/pass.txt` were committed to this repo.
+  Removed from git and ignored on 2026-12-16, but they are still in the git history on GitHub: make a new key
+  and passphrase (see `CHANGES-encrypted-export.md`) and put the new public key in `constants/adminKey.ts`.
 - Store the login in the phone's secure storage (`expo-secure-store`, needs a rebuild) before wide rollout.
 - Write `CHANGES-offline-sync.md` for whoever installs the update (amounts change on first launch).
 - Merge `update_encrypted_export` and `offline-sync` into `main` once tested; `phone-readings` into the
