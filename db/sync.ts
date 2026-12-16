@@ -23,6 +23,8 @@ export interface PendingAccount {
 export interface PendingReading {
   uuid: string;
   accountUuid: string;
+  /** The subscriber's id on the website; null = the account is only on this phone. */
+  webId: string | null;
   month: string;
   previousReading: number | null;
   presentReading: number | null;
@@ -48,14 +50,27 @@ export interface Outbox {
   deletions: PendingDeletion[];
 }
 
-/** Number of changes waiting to be sent (for the "X not sent yet" line). */
-export function countUnsent(): { accounts: number; readings: number; deletions: number; total: number } {
+/**
+ * Number of changes waiting to be sent (for the "X not sent yet" line).
+ * `notOnWebsite`: pending readings of accounts that are not on the website
+ * (added on this phone only); they cannot be sent until the office adds the subscriber.
+ */
+export function countUnsent(): {
+  accounts: number;
+  readings: number;
+  deletions: number;
+  notOnWebsite: number;
+  total: number;
+} {
   const db = getDb();
   const n = (sql: string) => db.getFirstSync<{ n: number }>(sql)?.n ?? 0;
   const accounts = n(`SELECT COUNT(*) AS n FROM accounts WHERE sync_status = 'pending'`);
   const readings = n(`SELECT COUNT(*) AS n FROM readings WHERE sync_status = 'pending'`);
   const deletions = n(`SELECT COUNT(*) AS n FROM sync_deletions`);
-  return { accounts, readings, deletions, total: accounts + readings + deletions };
+  const notOnWebsite = n(`
+    SELECT COUNT(*) AS n FROM readings r JOIN accounts a ON a.id = r.account_id
+    WHERE r.sync_status = 'pending' AND a.web_id IS NULL`);
+  return { accounts, readings, deletions, notOnWebsite, total: accounts + readings + deletions };
 }
 
 /** Everything waiting to be sent. Accounts come first so a reading's account is known to the server. */
@@ -71,7 +86,7 @@ export function getOutbox(): Outbox {
     WHERE a.sync_status = 'pending'
     ORDER BY a.updated_at`);
   const readings = db.getAllSync<PendingReading>(`
-    SELECT r.uuid, a.uuid AS accountUuid, r.month,
+    SELECT r.uuid, a.uuid AS accountUuid, a.web_id AS webId, r.month,
            r.previous_reading AS previousReading, r.present_reading AS presentReading,
            r.consumption, r.amount, r.remark, r.notes,
            r.recorded_by AS recordedBy, r.date_recorded AS dateRecorded, r.updated_at AS updatedAt

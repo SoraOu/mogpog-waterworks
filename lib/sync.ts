@@ -2,8 +2,8 @@
 // Syncing with the server, in two parts:
 //   1. DOWNLOAD from the admin website (subscribers, register-card readings,
 //      rates) - real, read-only, see db/websiteImport.ts.
-//   2. UPLOAD this phone's changes - to the pretend server until the new
-//      Supabase tables exist (lib/syncRemote.ts).
+//   2. UPLOAD this phone's readings to the website's `readings` table
+//      (lib/syncRemote.ts, supabase/001_readings.sql). Never to app_data.
 //
 // There is no "am I online?" check: the app simply tries. If the server cannot
 // be reached the attempt fails, nothing is lost or marked as sent, and it is
@@ -34,6 +34,8 @@ export interface SyncState {
   running: boolean;
   /** Changes on this phone not yet saved by the server. */
   unsent: number;
+  /** Of those: readings of subscribers that are only on this phone (cannot be sent). */
+  notOnWebsite: number;
   /** False while only the pretend server is connected. */
   serverConnected: boolean;
   lastSuccessAt: string | null;
@@ -45,8 +47,10 @@ export interface SyncState {
 
 export type SyncResult = {
   download: { ok: true; result: WebsiteImportResult; tariffUpdated: boolean } | { ok: false; error: string } | null;
-  upload: { ok: true; sent: number } | { ok: false; error: string };
+  upload: { ok: true; sent: number; refused: string[] } | { ok: false; error: string };
   remaining: number;
+  /** Of `remaining`: readings of subscribers that are only on this phone. */
+  notOnWebsite: number;
   serverConnected: boolean;
 };
 
@@ -54,6 +58,7 @@ export type SyncResult = {
 let state: SyncState = {
   running: false,
   unsent: 0,
+  notOnWebsite: 0,
   serverConnected: getRemote().isReal,
   lastSuccessAt: null,
   lastError: null,
@@ -71,8 +76,10 @@ function setState(patch: Partial<SyncState>) {
 /** Re-read the counts and last-sync info from the database (call after saving). */
 export function refreshSyncState(): void {
   try {
+    const c = countUnsent();
     setState({
-      unsent: countUnsent().total,
+      unsent: c.total,
+      notOnWebsite: c.notOnWebsite,
       serverConnected: getRemote().isReal,
       lastSuccessAt: getSetting('sync_last_success_at'),
       lastError: getSetting('sync_last_error') || null,
@@ -137,15 +144,17 @@ async function upload(): Promise<SyncResult['upload']> {
   const remote = getRemote();
   setSetting('sync_last_attempt_at', new Date().toISOString());
   let sent = 0;
+  const errors: string[] = [];
   try {
     for (const part of slices(getOutbox())) {
       const res = await remote.push(part);
       markSent({ accounts: res.acceptedAccounts, readings: res.acceptedReadings, deletionIds: res.acceptedDeletionIds });
       sent += res.acceptedAccounts.length + res.acceptedReadings.length + res.acceptedDeletionIds.length;
+      for (const m of res.errors ?? []) if (!errors.includes(m)) errors.push(m);
     }
     if (remote.isReal) setSetting('sync_last_success_at', new Date().toISOString());
-    setSetting('sync_last_error', '');
-    return { ok: true, sent };
+    setSetting('sync_last_error', errors.join(' '));
+    return { ok: true, sent, refused: errors };
   } catch (e) {
     setSetting('sync_last_error', errText(e));
     return { ok: false, error: errText(e) };
@@ -176,7 +185,7 @@ async function doSync(mode: 'always' | 'if-due' | 'never'): Promise<SyncResult> 
     if (currentUser() && (mode === 'always' || (mode === 'if-due' && due))) dl = await download();
     const up = await upload();
     refreshSyncState();
-    return { download: dl, upload: up, remaining: state.unsent, serverConnected: getRemote().isReal };
+    return { download: dl, upload: up, remaining: state.unsent, notOnWebsite: state.notOnWebsite, serverConnected: getRemote().isReal };
   } finally {
     setState({ running: false });
   }

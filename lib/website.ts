@@ -5,7 +5,8 @@
 // js/auth.js for the login, js/supabase-sync.js for app_data). The
 // publishable key is meant to be public: it is in the website's page code.
 // The app only READS app_data; it never writes to it, so the website keeps
-// working exactly as before.
+// working exactly as before. Readings are sent to their own table
+// (`readings`, supabase/001_readings.sql) by lib/syncRemote.ts.
 // ---------------------------------------------------------------------------
 
 export const SUPABASE_URL = 'https://lnokpwsvctavfrtwexec.supabase.co';
@@ -36,7 +37,8 @@ export interface AuthTokens {
   };
 }
 
-async function request(path: string, init: RequestInit): Promise<Response> {
+/** A request to the Supabase project. Throws Offline when it cannot be reached. */
+export async function request(path: string, init: RequestInit): Promise<Response> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try {

@@ -30,8 +30,14 @@ function resultMessage(r: SyncResult): string {
     parts.push(`Sending readings is not set up yet. ${r.remaining} change(s) are saved on this phone and will be sent once it is.`);
   } else if (r.remaining) {
     parts.push(`${r.upload.sent} sent. ${r.remaining} still waiting; they will be sent later.`);
+    if (r.upload.refused.length) parts.push(r.upload.refused.join('\n'));
   } else {
     parts.push('All readings sent.');
+  }
+  if (r.notOnWebsite) {
+    parts.push(
+      `${r.notOnWebsite} reading(s) are for subscribers added only on this phone. They are sent once the office adds the subscriber on the website.`
+    );
   }
   return parts.join('\n\n');
 }
@@ -56,6 +62,9 @@ export default function SyncBar() {
     up = s.unsent ? `${s.unsent} change(s) saved on this phone · sending not set up yet` : 'Sending not set up yet';
   } else if (s.lastError) {
     up = `${s.unsent} not sent yet · will retry (${s.lastError})`;
+    upColor = Colors.orange;
+  } else if (s.unsent && s.notOnWebsite === s.unsent) {
+    up = `${s.unsent} not on the website yet · last sent ${timeAgo(s.lastSuccessAt)}`;
     upColor = Colors.orange;
   } else if (s.unsent) {
     up = `${s.unsent} not sent yet · last sent ${timeAgo(s.lastSuccessAt)}`;
