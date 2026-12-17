@@ -60,7 +60,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: 40px 0; }
 <div class="container">
 
 <h1>mogpog-waterworks — Complete Call Flow &amp; Architecture Documentation</h1>
-<p class="subtitle">Generated from graphify knowledge graph: 747 nodes, 2005 edges, 37 communities. Commit: f6db875</p>
+<p class="subtitle">Generated from graphify knowledge graph: 747 nodes, 2005 edges, 37 communities. Commit: 0c77eef</p>
 
 <div class="nav">
     <a href="#overview">Architecture Overview</a>
@@ -204,15 +204,15 @@ flowchart LR
     app_login_1af082df("login.tsx")
     db_activity_gethistory_b5f57953("getHistory()<br/><small>db/activity.ts</small>")
     package_582681c2("package.json")
-    app_settings_history_historyscreen_74b9c121 -->|calls| db_activity_gethistory_b5f57953
     app_settings_history_historyscreen_74b9c121 -->|calls| app_settings_history_usestyles_88306519
+    app_settings_history_historyscreen_74b9c121 -->|calls| db_activity_gethistory_b5f57953
     app_settings_history_historyscreen_74b9c121 -->|calls| app_settings_history_summary_c8685709
     app_settings_history_historyscreen_74b9c121 -->|calls| app_settings_history_markfor_f07e9030
     app_settings_history_historyscreen_74b9c121 -->|calls| app_settings_history_when_f4cc35d1
     db_activity_gethistory_b5f57953 -->|calls| db_schema_getdb_574fb94a
     app_layout_ensuredb_35b18074 -->|calls| db_schema_initdb_83225fa3
-    app_layout_rootlayout_bcc6c561 -->|calls| lib_sync_useautosync_ee4eb012
     app_layout_rootlayout_bcc6c561 -->|calls| app_layout_ensuredb_35b18074
+    app_layout_rootlayout_bcc6c561 -->|calls| lib_sync_useautosync_ee4eb012
     db_schema_initdb_83225fa3 -->|calls| db_schema_getdb_574fb94a
     db_schema_initdb_83225fa3 -->|calls| db_schema_addsynctracking_4846e810
     app_settings_history_fbe24f55 -->|imports| db_activity_gethistory_b5f57953
@@ -898,19 +898,19 @@ flowchart LR
     end
     excel_base64_bytestobase64_ec1b6f14("bytesToBase64()<br/><small>excel/base64.ts</small>")
     lib_exportcleanup_purgeoldexports_e2738a0d("purgeOldExports()<br/><small>lib/exportCleanup.ts</small>")
-    app_barangay_id_barangayscreen_5c3d2cb7 -->|calls| db_queries_getaccountsbybarangay_8a430220
     app_barangay_id_barangayscreen_5c3d2cb7 -->|calls| app_barangay_id_usestyles_a5ed5e2a
+    app_barangay_id_barangayscreen_5c3d2cb7 -->|calls| db_queries_getaccountsbybarangay_8a430220
     app_barangay_id_barangayscreen_5c3d2cb7 -->|calls| db_queries_currentmonth_cd82af6e
     app_barangay_id_barangayscreen_5c3d2cb7 -->|calls| db_queries_marknoreading_050836b3
     app_barangay_id_barangayscreen_handlemarknoreadi_56ab921e -->|calls| db_queries_currentmonth_cd82af6e
     app_barangay_id_barangayscreen_handlemarknoreadi_56ab921e -->|calls| db_queries_marknoreading_050836b3
     app_tabs_export_exportscreen_cf4863f4 -->|calls| db_queries_currentmonth_cd82af6e
-    app_tabs_export_exportscreen_cf4863f4 -->|calls| db_queries_getallbarangaysforexport_3a8193c6
-    app_tabs_export_exportscreen_cf4863f4 -->|calls| db_queries_getoverallprogress_c8e77022
-    app_tabs_export_exportscreen_cf4863f4 -->|calls| lib_exportcleanup_purgeoldexports_e2738a0d
     app_tabs_export_exportscreen_cf4863f4 -->|calls| app_tabs_export_monthlabel_70cb326d
     app_tabs_export_exportscreen_cf4863f4 -->|calls| app_tabs_export_usestyles_ae917754
+    app_tabs_export_exportscreen_cf4863f4 -->|calls| db_queries_getallbarangaysforexport_3a8193c6
+    app_tabs_export_exportscreen_cf4863f4 -->|calls| db_queries_getoverallprogress_c8e77022
     app_tabs_export_exportscreen_cf4863f4 -->|calls| app_tabs_export_yearoptions_117008c8
+    app_tabs_export_exportscreen_cf4863f4 -->|calls| lib_exportcleanup_purgeoldexports_e2738a0d
     app_tabs_export_exportscreen_cf4863f4 -->|calls| db_queries_getaccountsforexport_e28e35d2
     app_tabs_export_exportscreen_cf4863f4 -->|calls| excel_base64_bytestobase64_ec1b6f14
     app_tabs_export_exportscreen_doexport_1623de22 -->|calls| lib_exportcleanup_purgeoldexports_e2738a0d
@@ -1303,8 +1303,8 @@ flowchart LR
         excel_importparser_readofficialworkbook_27ea9499("readOfficialWorkbook()<br/><small>excel/importParser.ts</small>")
     end
     subgraph excel_formatts_importparserts_db_queries_ts_618e95dd["db/queries.ts"]
-        db_queries_getimportlog_4d1b08fd("getImportLog()<br/><small>db/queries.ts</small>")
         db_queries_logimport_90da6de4("logImport()<br/><small>db/queries.ts</small>")
+        db_queries_getimportlog_4d1b08fd("getImportLog()<br/><small>db/queries.ts</small>")
         db_queries_isfilealreadyimported_3b2bba7f("isFileAlreadyImported()<br/><small>db/queries.ts</small>")
     end
     subgraph excel_formatts_importparserts_db_officialImport_a919e53d["db/officialImport.ts"]
@@ -1319,11 +1319,11 @@ flowchart LR
     excel_format_colname_794fc4a1("colName()<br/><small>excel/format.ts</small>")
     excel_importplan_planimport_9db07b6c("planImport()<br/><small>excel/importPlan.ts</small>")
     excel_importparser_cell_3583539b -->|calls| excel_format_colname_794fc4a1
-    app_tabs_import_importscreen_d3d34082 -->|calls| db_queries_getimportlog_4d1b08fd
     app_tabs_import_importscreen_d3d34082 -->|calls| db_officialimport_applyimportplan_ca4daf16
     app_tabs_import_importscreen_d3d34082 -->|calls| db_queries_logimport_90da6de4
     app_tabs_import_importscreen_d3d34082 -->|calls| app_tabs_import_stat_218c8d39
     app_tabs_import_importscreen_d3d34082 -->|calls| app_tabs_import_usestyles_041fca8a
+    app_tabs_import_importscreen_d3d34082 -->|calls| db_queries_getimportlog_4d1b08fd
     app_tabs_import_importscreen_d3d34082 -->|calls| excel_base64_base64tobytes_2b68f80e
     app_tabs_import_importscreen_d3d34082 -->|calls| db_queries_isfilealreadyimported_3b2bba7f
     app_tabs_import_importscreen_d3d34082 -->|calls| excel_importparser_parseofficialworkbook_f43f1da9
@@ -1351,8 +1351,8 @@ flowchart LR
     class excel_importparser_parseofficialworkbook_f43f1da9 function;
     class excel_importparser_cell_3583539b klass;
     class excel_importparser_readofficialworkbook_27ea9499 function;
-    class db_queries_getimportlog_4d1b08fd function;
     class db_queries_logimport_90da6de4 function;
+    class db_queries_getimportlog_4d1b08fd function;
     class db_queries_isfilealreadyimported_3b2bba7f function;
     class db_officialimport_applyimportplan_ca4daf16 function;
     class db_officialimport_getimportcontext_8258f860 function;
@@ -1659,7 +1659,7 @@ flowchart LR
     plan_ui_edits_activity_log_5_part_b_account_edit_3b52a593("5. Part B: account edits without approval<br/><small>PLAN-ui-edits-activity-log.md</small>")
     plan_ui_edits_activity_log_6_part_c_activity_log_1e95ae58("6. Part C: activity log<br/><small>PLAN-ui-edits-activity-log.md</small>")
     plan_ui_edits_activity_log_e39a797a("PLAN-ui-edits-activity-log.md")
-    plan_ui_edits_activity_log_steps_b39e3bb8("Steps<br/><small>PLAN-ui-edits-activity-log.md</small>")
+    plan_ui_edits_activity_log_logo_f30eca32("Logo<br/><small>PLAN-ui-edits-activity-log.md</small>")
     plan_ui_edits_activity_log_1_what_we_are_buildin_b68352e2("1. What we are building<br/><small>PLAN-ui-edits-activity-log.md</small>")
     plan_ui_edits_activity_log_10_decisions_owner_20_61d8bc32("10. Decisions (owner, 2026-12-17)<br/><small>PLAN-ui-edits-activity-log.md</small>")
     plan_ui_edits_activity_log_11_still_open_3bc7c99e("11. Still open<br/><small>PLAN-ui-edits-activity-log.md</small>")
@@ -1668,25 +1668,25 @@ flowchart LR
     plan_ui_edits_activity_log_7_errors_and_what_the_6d46c9df("7. Errors and what the user sees<br/><small>PLAN-ui-edits-activity-log.md</small>")
     plan_ui_edits_activity_log_8_tests_1329c7b1("8. Tests<br/><small>PLAN-ui-edits-activity-log.md</small>")
     plan_ui_edits_activity_log_9_rollout_57fbecbb("9. Rollout<br/><small>PLAN-ui-edits-activity-log.md</small>")
-    plan_ui_edits_activity_log_logo_f30eca32("Logo<br/><small>PLAN-ui-edits-activity-log.md</small>")
     plan_ui_edits_activity_log_not_in_scope_b9f1d113("NOT in scope<br/><small>PLAN-ui-edits-activity-log.md</small>")
     plan_ui_edits_activity_log_phone_4075c392("Phone<br/><small>PLAN-ui-edits-activity-log.md</small>")
-    plan_ui_edits_activity_log_phone_249_8607f4b4("Phone<br/><small>PLAN-ui-edits-activity-log.md</small>")
+    plan_ui_edits_activity_log_phone_256_95cc80ea("Phone<br/><small>PLAN-ui-edits-activity-log.md</small>")
+    plan_ui_edits_activity_log_rules_9e4b33be("Rules<br/><small>PLAN-ui-edits-activity-log.md</small>")
     plan_ui_edits_activity_log_e39a797a -->|contains| plan_ui_edits_activity_log_plan_new_look_materia_01c7bfdd
-    plan_ui_edits_activity_log_4_part_a_the_new_look_15d8ce72 -->|contains| plan_ui_edits_activity_log_steps_b39e3bb8
     plan_ui_edits_activity_log_4_part_a_the_new_look_15d8ce72 -->|contains| plan_ui_edits_activity_log_logo_f30eca32
+    plan_ui_edits_activity_log_4_part_a_the_new_look_15d8ce72 -->|contains| plan_ui_edits_activity_log_rules_9e4b33be
     plan_ui_edits_activity_log_5_part_b_account_edit_3b52a593 -->|contains| plan_ui_edits_activity_log_phone_4075c392
-    plan_ui_edits_activity_log_6_part_c_activity_log_1e95ae58 -->|contains| plan_ui_edits_activity_log_phone_249_8607f4b4
+    plan_ui_edits_activity_log_6_part_c_activity_log_1e95ae58 -->|contains| plan_ui_edits_activity_log_phone_256_95cc80ea
     plan_ui_edits_activity_log_plan_new_look_materia_01c7bfdd -->|contains| plan_ui_edits_activity_log_5_part_b_account_edit_3b52a593
-    plan_ui_edits_activity_log_plan_new_look_materia_01c7bfdd -->|contains| plan_ui_edits_activity_log_1_what_we_are_buildin_b68352e2
     plan_ui_edits_activity_log_plan_new_look_materia_01c7bfdd -->|contains| plan_ui_edits_activity_log_6_part_c_activity_log_1e95ae58
-    plan_ui_edits_activity_log_plan_new_look_materia_01c7bfdd -->|contains| plan_ui_edits_activity_log_2_why_premise_de07121f
+    plan_ui_edits_activity_log_plan_new_look_materia_01c7bfdd -->|contains| plan_ui_edits_activity_log_1_what_we_are_buildin_b68352e2
     plan_ui_edits_activity_log_plan_new_look_materia_01c7bfdd -->|contains| plan_ui_edits_activity_log_7_errors_and_what_the_6d46c9df
     plan_ui_edits_activity_log_plan_new_look_materia_01c7bfdd -->|contains| plan_ui_edits_activity_log_8_tests_1329c7b1
     plan_ui_edits_activity_log_plan_new_look_materia_01c7bfdd -->|contains| plan_ui_edits_activity_log_9_rollout_57fbecbb
     plan_ui_edits_activity_log_plan_new_look_materia_01c7bfdd -->|contains| plan_ui_edits_activity_log_10_decisions_owner_20_61d8bc32
     plan_ui_edits_activity_log_plan_new_look_materia_01c7bfdd -->|contains| plan_ui_edits_activity_log_11_still_open_3bc7c99e
     plan_ui_edits_activity_log_plan_new_look_materia_01c7bfdd -->|contains| plan_ui_edits_activity_log_not_in_scope_b9f1d113
+    plan_ui_edits_activity_log_plan_new_look_materia_01c7bfdd -->|contains| plan_ui_edits_activity_log_2_why_premise_de07121f
     plan_ui_edits_activity_log_plan_new_look_materia_01c7bfdd -->|contains| plan_ui_edits_activity_log_3_how_it_flows_6449a713
     plan_ui_edits_activity_log_plan_new_look_materia_01c7bfdd -->|contains| plan_ui_edits_activity_log_4_part_a_the_new_look_15d8ce72
     %% Omitted for readability: 11 nodes, 0 edges
@@ -1695,7 +1695,7 @@ flowchart LR
     class plan_ui_edits_activity_log_5_part_b_account_edit_3b52a593 concept;
     class plan_ui_edits_activity_log_6_part_c_activity_log_1e95ae58 concept;
     class plan_ui_edits_activity_log_e39a797a concept;
-    class plan_ui_edits_activity_log_steps_b39e3bb8 concept;
+    class plan_ui_edits_activity_log_logo_f30eca32 concept;
     class plan_ui_edits_activity_log_1_what_we_are_buildin_b68352e2 concept;
     class plan_ui_edits_activity_log_10_decisions_owner_20_61d8bc32 concept;
     class plan_ui_edits_activity_log_11_still_open_3bc7c99e concept;
@@ -1704,10 +1704,10 @@ flowchart LR
     class plan_ui_edits_activity_log_7_errors_and_what_the_6d46c9df concept;
     class plan_ui_edits_activity_log_8_tests_1329c7b1 concept;
     class plan_ui_edits_activity_log_9_rollout_57fbecbb concept;
-    class plan_ui_edits_activity_log_logo_f30eca32 concept;
     class plan_ui_edits_activity_log_not_in_scope_b9f1d113 concept;
     class plan_ui_edits_activity_log_phone_4075c392 concept;
-    class plan_ui_edits_activity_log_phone_249_8607f4b4 concept;
+    class plan_ui_edits_activity_log_phone_256_95cc80ea concept;
+    class plan_ui_edits_activity_log_rules_9e4b33be concept;
     classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
     classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
     classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
@@ -2668,10 +2668,10 @@ flowchart LR
         lib_sync_download_a8ea74aa("download()<br/><small>lib/sync.ts</small>")
     end
     db_activity_logactivity_ec9b3bd7("logActivity()<br/><small>db/activity.ts</small>")
+    app_settings_index_settingsscreen_2d9fdba9 -->|calls| app_settings_index_usestyles_760a353b
     app_settings_index_settingsscreen_2d9fdba9 -->|calls| lib_auth_usecurrentuser_6bb2f85c
     app_settings_index_settingsscreen_2d9fdba9 -->|calls| constants_theme_usesunlight_20eea074
     app_settings_index_settingsscreen_2d9fdba9 -->|calls| db_queries_getsetting_eea4c64c
-    app_settings_index_settingsscreen_2d9fdba9 -->|calls| app_settings_index_usestyles_760a353b
     app_settings_index_settingsscreen_2d9fdba9 -->|calls| db_queries_setsetting_68b41c8c
     app_settings_index_settingsscreen_2d9fdba9 -->|calls| db_activity_logactivity_ec9b3bd7
     app_settings_index_settingsscreen_handlesave_ea2c287b -->|calls| db_queries_getsetting_eea4c64c
@@ -3192,10 +3192,10 @@ flowchart LR
     end
     db_queries_getreadingsforaccount_4b91e91a("getReadingsForAccount()<br/><small>db/queries.ts</small>")
     lib_billing_formatpeso_54b934e2("formatPeso()<br/><small>lib/billing.ts</small>")
-    app_reading_id_readingentryscreen_18e07009 -->|calls| db_queries_getreadingsforaccount_4b91e91a
-    app_reading_id_readingentryscreen_18e07009 -->|calls| lib_billing_formatpeso_54b934e2
     app_reading_id_readingentryscreen_18e07009 -->|calls| components_ui_card_cb901c41
+    app_reading_id_readingentryscreen_18e07009 -->|calls| lib_billing_formatpeso_54b934e2
     app_reading_id_readingentryscreen_18e07009 -->|calls| components_ui_numkey_4e1eafff
+    app_reading_id_readingentryscreen_18e07009 -->|calls| db_queries_getreadingsforaccount_4b91e91a
     app_reading_id_readingentryscreen_18e07009 -->|calls| components_ui_iconbutton_a569368e
     app_reading_id_readingentryscreen_18e07009 -->|calls| app_reading_id_monthlabel_4468e8a4
     app_reading_id_readingentryscreen_18e07009 -->|calls| app_reading_id_formatdatelabel_adfa0192
@@ -3447,9 +3447,9 @@ flowchart LR
     end
     constants_theme_fontsize_306f3b84("FontSize<br/><small>constants/theme.ts</small>")
     ref_react_47bfb9fb("react<br/><small>package.json</small>")
-    app_receipt_id_receiptscreen_029e5da9 -->|calls| db_queries_getreading_ab29b22d
     app_receipt_id_receiptscreen_029e5da9 -->|calls| components_receipt_receipt_2961cf98
     app_receipt_id_receiptscreen_029e5da9 -->|calls| app_receipt_id_usestyles_379ecd27
+    app_receipt_id_receiptscreen_029e5da9 -->|calls| db_queries_getreading_ab29b22d
     app_receipt_id_receiptscreen_029e5da9 -->|calls| app_receipt_id_monthlabel_b9a82e15
     app_receipt_id_receiptscreen_029e5da9 -->|calls| app_receipt_id_longdate_7aba841d
     components_receipt_receipt_2961cf98 -->|calls| components_receipt_row_495324c4
@@ -3915,8 +3915,8 @@ flowchart LR
         constants_theme_makestyles_d2bd3be1("makeStyles()<br/><small>constants/theme.ts</small>")
     end
     types_index_barangay_60eb6e75("Barangay<br/><small>types/index.ts</small>")
-    app_tabs_index_homescreen_a7268429 -->|calls| constants_theme_usetheme_df56d60b
     app_tabs_index_homescreen_a7268429 -->|calls| components_barangayrow_barangayrow_a79f7e80
+    app_tabs_index_homescreen_a7268429 -->|calls| constants_theme_usetheme_df56d60b
     app_tabs_index_homescreen_a7268429 -->|calls| app_tabs_index_usestyles_3e14078d
     app_tabs_index_homescreen_a7268429 -->|calls| app_tabs_index_monthname_6ba5d62e
     app_tabs_index_homescreen_a7268429 -->|calls| components_ui_progressbar_ef76310a
@@ -4513,7 +4513,7 @@ flowchart LR
 
 <div style="text-align:center; padding:40px 0; color: var(--muted); font-size:0.9rem;">
   <p>mogpog-waterworks — Architecture Documentation</p>
-  <p>Generated: 2026-12-17 03:31 UTC · graphify callflow-html</p>
+  <p>Generated: 2026-12-17 03:39 UTC · graphify callflow-html</p>
 </div>
 
 </div><!-- .container -->

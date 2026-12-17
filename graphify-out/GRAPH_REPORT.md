@@ -1,7 +1,7 @@
 # Graph Report - mogpog-waterworks  (2026-12-17)
 
 ## Corpus Check
-- 73 files · ~86,434 words
+- 76 files · ~86,858 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 9 file(s) not represented in the graph (top: .ttf 3, .bat 3, (none) 2)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `f6db8758`
+- Built from commit: `0c77eef1`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -72,10 +72,10 @@
   NEXT-STEPS-DATABASE.md → lib/syncRemote.ts
 - `What `offline-sync` already does (tested on the phone 2026-12-16)` --references--> `SupabaseRemote`  [INFERRED]
   NEXT-STEPS-DATABASE.md → lib/syncRemote.ts
-- `God Nodes (most connected - your core abstractions)` --references--> `AccountDetailScreen()`  [INFERRED]
-  graphify-exports/mogpog-waterworks_GRAPH_REPORT_2026-10-01_2234.md → app/account/[id].tsx
-- `God Nodes (most connected - your core abstractions)` --references--> `AccountDetailScreen()`  [INFERRED]
-  graphify-exports/mogpog-waterworks_GRAPH_REPORT_2026-10-10_2006.md → app/account/[id].tsx
+- `Plan: new look (Material 3 tonal), account edits that reach the website, activity log` --references--> `makeStyles()`  [INFERRED]
+  PLAN-ui-edits-activity-log.md → constants/theme.ts
+- `Phone` --references--> `updateAccountDetails()`  [INFERRED]
+  PLAN-ui-edits-activity-log.md → db/queries.ts
 
 ## Import Cycles
 - None detected.
