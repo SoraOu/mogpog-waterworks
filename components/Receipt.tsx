@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { amountAfterDue, formatCuM, formatPeso } from '../lib/billing';
+import { withFont } from '../constants/theme';
 
 // E-receipt laid out like sheet 2 ("WATER BILLING") of the official workbook:
 // header, subscriber block, billing dates, METER DETAILS, charges, reader, footer.
@@ -99,7 +100,8 @@ export default function Receipt({ data }: { data: ReceiptData }) {
   );
 }
 
-const styles = StyleSheet.create({
+// the app font, so the shared picture looks the same on every phone
+const styles = StyleSheet.create(withFont({
   paper: {
     width: RECEIPT_WIDTH,
     backgroundColor: '#FFFFFF',
@@ -121,4 +123,4 @@ const styles = StyleSheet.create({
   chargeLabel: { fontSize: 14, color: '#000', fontWeight: '800', marginRight: 8 },
   chargeValue: { flex: 1, fontSize: 18, color: '#000', fontWeight: '800', textAlign: 'right' },
   footer: { fontSize: 11, color: '#000', textAlign: 'center', fontStyle: 'italic' },
-});
+}));

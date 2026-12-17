@@ -475,7 +475,7 @@ function DetailItem({ label, value, strong }: { label: string; value: string; st
 }
 
 const useStyles = makeStyles((C) => ({
-  container: { flex: 1, backgroundColor: C.background },
+  container: { flex: 1, backgroundColor: C.surface },
   content: { padding: Spacing.md, paddingTop: 0, gap: Spacing.md, paddingBottom: Spacing.xl },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
   readCard: { padding: 20, gap: Spacing.md },

@@ -53,7 +53,7 @@ export default function TabLayout() {
           paddingBottom: 10,
         },
         tabBarLabelStyle: { fontSize: 12, fontFamily: fontFor(500), marginTop: 4 },
-        headerStyle: { backgroundColor: C.background },
+        headerStyle: { backgroundColor: C.surface },
         headerTintColor: C.onSurface,
         headerTitleStyle: { fontFamily: fontFor(400), fontSize: 22 },
         headerShadowVisible: false,

@@ -121,7 +121,7 @@ export default function SettingsScreen() {
 }
 
 const useStyles = makeStyles((C) => ({
-  container: { flex: 1, backgroundColor: C.background },
+  container: { flex: 1, backgroundColor: C.surface },
   content: { padding: Spacing.md, paddingTop: 4, gap: Spacing.md },
   card: { gap: 12 },
   cardTitle: { fontSize: 16, fontWeight: '500', color: C.onSurface },

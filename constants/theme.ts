@@ -4,8 +4,7 @@
 //
 // Screens get the colors for the phone's current mode with `useTheme()` and their
 // styles with `makeStyles`, so switching the phone to dark mode changes the app at
-// once. The static `M3` / `Colors` exports are the LIGHT colors: only for things
-// that must stay light, like the receipt picture that is shared.
+// once. The receipt picture that is shared keeps its own light colors (components/Receipt.tsx).
 import { useMemo, useSyncExternalStore } from 'react';
 import { StyleSheet, useColorScheme } from 'react-native';
 
@@ -95,8 +94,8 @@ const SUN_M3: M3Palette = {
   dangerContainer: '#FFFFFF',
 };
 
-/** The old color names, pointing at the M3 colors. Screens move to the M3 names over time. */
-function withOldNames(m: M3Palette) {
+/** A mode's colors plus what the screens need to know about the mode. */
+function mode(m: M3Palette) {
   const sun = m === SUN_M3;
   return {
     ...m,
@@ -104,37 +103,15 @@ function withOldNames(m: M3Palette) {
     sun,
     /** border width on cards, keys and chips: 0 normally, 2 in sunlight mode */
     line: sun ? 2 : 0,
-    primaryLight: m === DARK_M3 ? '#BBDCF7' : '#2E6E99',
-    primaryDark: m.onPrimaryContainer,
-    accent: m.success,
-    accentLight: m.successContainer,
-    background: m.surface,
-    surface: m.surfaceContainerLow,
-    surfaceAlt: m.primaryContainer,
-    border: m.outlineVariant,
-    textPrimary: m.onSurface,
-    textSecondary: m.onSurfaceVariant,
-    textMuted: m.muted,
-    green: m.success,
-    greenLight: m.successContainer,
-    orange: m.warning,
-    orangeLight: m.warningContainer,
-    red: m.danger,
-    redLight: m.dangerContainer,
-    gray: m.muted,
-    grayLight: m.surfaceContainer,
   };
 }
 
-/**
- * Everything a screen needs, for one mode. NOTE: `surface` is the OLD name (card color,
- * = surfaceContainerLow); the M3 page color is `background`.
- */
-export type Theme = ReturnType<typeof withOldNames>;
+/** Everything a screen needs, for one mode. `surface` is the page color. */
+export type Theme = ReturnType<typeof mode>;
 
-export const LIGHT: Theme = withOldNames(LIGHT_M3);
-export const DARK: Theme = withOldNames(DARK_M3);
-export const SUN: Theme = withOldNames(SUN_M3);
+export const LIGHT: Theme = mode(LIGHT_M3);
+export const DARK: Theme = mode(DARK_M3);
+export const SUN: Theme = mode(SUN_M3);
 
 // --- sunlight mode (lib/display.ts stores it) ------------------------------------
 let sunlight = false;
@@ -173,7 +150,7 @@ export function fontFor(weight?: string | number): string {
 }
 
 /** Give every text style the app font (any style with a font size or weight). */
-function withFont<T>(styles: T): T {
+export function withFont<T>(styles: T): T {
   const out: Record<string, any> = {};
   for (const [k, v] of Object.entries(styles as Record<string, any>)) {
     if (v && typeof v === 'object' && ('fontSize' in v || 'fontWeight' in v) && !('fontFamily' in v)) {
@@ -209,10 +186,6 @@ export function makeStyles<T extends StyleSheet.NamedStyles<T> | StyleSheet.Name
   };
 }
 
-/** LIGHT colors, M3 names. Only for what must stay light (the shared receipt picture). */
-export const M3 = LIGHT_M3;
-/** LIGHT colors, old names. Only for what must stay light (the shared receipt picture). */
-export const Colors = LIGHT;
 
 export const Spacing = {
   xs: 4,

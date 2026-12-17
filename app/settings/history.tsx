@@ -2,11 +2,25 @@
 // (db/activity.ts). Read from the phone's own table, so it works offline.
 // The website Admin sees every reader's log; a reader sees only their own.
 import React, { useCallback, useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, FlatList } from 'react-native';
+import {
+  ArrowDownUp,
+  Check,
+  CloudOff,
+  FileSpreadsheet,
+  Gauge,
+  LogIn,
+  ReceiptText,
+  Settings as SettingsIcon,
+  TriangleAlert,
+  UserPen,
+  type LucideIcon,
+} from 'lucide-react-native';
+import { Chip, LeadIcon } from '../../components/ui';
 import { useFocusEffect } from 'expo-router';
 import { getHistory, LogRow } from '../../db/activity';
 import { useCurrentUser } from '../../lib/auth';
-import { Spacing, FontSize, Radius, useTheme, makeStyles } from '../../constants/theme';
+import { Spacing, FontSize, Radius, useTheme, makeStyles, type Theme } from '../../constants/theme';
 
 const FILTERS: { label: string; areas: string[] | null }[] = [
   { label: 'All', areas: null },
@@ -106,15 +120,13 @@ export default function HistoryScreen() {
     <View style={styles.container}>
       <View style={styles.filters}>
         {FILTERS.map((f, i) => (
-          <TouchableOpacity
+          <Chip
             key={f.label}
-            style={[styles.chip, i === filter && styles.chipOn]}
+            label={f.label}
+            selected={i === filter}
+            icon={i === filter ? Check : undefined}
             onPress={() => setFilter(i)}
-            accessibilityRole="button"
-            accessibilityState={{ selected: i === filter }}
-          >
-            <Text style={[styles.chipText, i === filter && styles.chipTextOn]}>{f.label}</Text>
-          </TouchableOpacity>
+          />
         ))}
       </View>
       <FlatList
@@ -124,20 +136,29 @@ export default function HistoryScreen() {
         ListEmptyComponent={<Text style={styles.empty}>Nothing here yet.</Text>}
         renderItem={({ item }) => {
           const s = summary(item);
+          const mark = markFor(item.action, C);
           return (
             <View style={styles.row}>
-              <View style={styles.rowTop}>
-                <Text style={styles.action}>{ACTION_LABEL[item.action] ?? item.action}</Text>
-                <Text style={styles.time}>{when(item.occurredAt)}</Text>
+              <LeadIcon icon={mark.icon} fg={mark.fg} bg={mark.bg} label={item.action.split('.')[0]} />
+              <View style={{ flex: 1, gap: 2 }}>
+                <View style={styles.rowTop}>
+                  <Text style={styles.action}>{ACTION_LABEL[item.action] ?? item.action}</Text>
+                  <Text style={styles.time}>{when(item.occurredAt)}</Text>
+                </View>
+                {item.subscriberName ? (
+                  <Text style={styles.name}>
+                    {item.subscriberName}
+                    {item.barangay ? ` · ${item.barangay}` : ''}
+                  </Text>
+                ) : null}
+                {s ? <Text style={styles.detail}>{s}</Text> : null}
+                {item.sent === 0 ? (
+                  <View style={styles.unsentRow}>
+                    <CloudOff size={14} color={C.onSurfaceVariant} />
+                    <Text style={styles.unsent}>Not sent yet</Text>
+                  </View>
+                ) : null}
               </View>
-              {item.subscriberName ? (
-                <Text style={styles.name}>
-                  {item.subscriberName}
-                  {item.barangay ? ` · ${item.barangay}` : ''}
-                </Text>
-              ) : null}
-              {s ? <Text style={styles.detail}>{s}</Text> : null}
-              {item.sent === 0 ? <Text style={styles.unsent}>Not sent yet</Text> : null}
             </View>
           );
         }}
@@ -146,41 +167,54 @@ export default function HistoryScreen() {
   );
 }
 
+/** The round mark for each kind of action; problems are marked with a warning. */
+function markFor(action: string, C: Theme): { icon: LucideIcon; fg: string; bg: string } {
+  const plain = { fg: C.onSurfaceVariant, bg: C.surfaceContainerHigh };
+  if (action === 'sync.fail') return { icon: TriangleAlert, fg: C.warning, bg: C.warningContainer };
+  switch (action.split('.')[0]) {
+    case 'reading':
+      return { icon: Gauge, fg: C.onPrimaryContainer, bg: C.primaryContainer };
+    case 'receipt':
+      return { icon: ReceiptText, ...plain };
+    case 'account':
+      return { icon: UserPen, ...plain };
+    case 'sync':
+      return { icon: ArrowDownUp, fg: C.success, bg: C.successContainer };
+    case 'auth':
+      return { icon: LogIn, ...plain };
+    case 'import':
+    case 'export':
+      return { icon: FileSpreadsheet, ...plain };
+    default:
+      return { icon: SettingsIcon, ...plain };
+  }
+}
+
 const useStyles = makeStyles((C) => ({
-  container: { flex: 1, backgroundColor: C.background },
+  container: { flex: 1, backgroundColor: C.surface },
   filters: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: Spacing.sm,
-    padding: Spacing.md,
+    paddingHorizontal: Spacing.md,
     paddingBottom: Spacing.sm,
   },
-  chip: {
-    minHeight: 40,
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.md,
-    borderRadius: Radius.full,
-    borderWidth: 1,
-    borderColor: C.border,
-    backgroundColor: C.surface,
-  },
-  chipOn: { backgroundColor: C.primary, borderColor: C.primary },
-  chipText: { fontSize: FontSize.sm, fontWeight: '600', color: C.textPrimary },
-  chipTextOn: { color: C.onPrimary },
-  list: { padding: Spacing.md, paddingTop: 0, gap: Spacing.sm },
+  list: { paddingBottom: Spacing.lg },
   row: {
-    backgroundColor: C.surface,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    borderColor: C.border,
-    padding: Spacing.md,
-    gap: 4,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 16,
+    paddingVertical: 12,
+    paddingHorizontal: Spacing.md,
+    borderBottomWidth: C.sun ? 1 : 0,
+    borderBottomColor: C.onSurface,
   },
   rowTop: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.sm },
-  action: { fontSize: FontSize.md, fontWeight: '700', color: C.textPrimary, flexShrink: 1 },
-  time: { fontSize: FontSize.sm, color: C.textSecondary },
-  name: { fontSize: FontSize.sm, color: C.textPrimary },
-  detail: { fontSize: FontSize.sm, color: C.textSecondary },
-  unsent: { fontSize: FontSize.xs, fontWeight: '700', color: C.primary },
-  empty: { textAlign: 'center', color: C.textSecondary, padding: Spacing.lg },
+  action: { fontSize: 16, color: C.onSurface, flexShrink: 1 },
+  time: { fontSize: 13, color: C.onSurfaceVariant, fontVariant: ['tabular-nums'] },
+  name: { fontSize: 14, color: C.onSurface },
+  detail: { fontSize: 14, color: C.onSurfaceVariant },
+  unsentRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  unsent: { fontSize: 13, fontWeight: '500', color: C.onSurfaceVariant },
+  empty: { textAlign: 'center', fontSize: 15, color: C.onSurfaceVariant, padding: Spacing.lg },
 }));

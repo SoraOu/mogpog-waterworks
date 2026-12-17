@@ -137,7 +137,7 @@ export default function HomeScreen() {
 }
 
 const useStyles = makeStyles((C) => ({
-  container: { flex: 1, backgroundColor: C.background },
+  container: { flex: 1, backgroundColor: C.surface },
   content: { paddingHorizontal: Spacing.md, paddingBottom: Spacing.md, gap: 12 },
   head: { gap: 12, paddingTop: 4 },
   progressCard: {

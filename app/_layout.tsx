@@ -30,11 +30,11 @@ export default function RootLayout() {
       <Stack
         screenOptions={{
           // Material 3 top app bar: the page color, dark text, no shadow
-          headerStyle: { backgroundColor: C.background },
+          headerStyle: { backgroundColor: C.surface },
           headerTintColor: C.onSurface,
           headerTitleStyle: { fontFamily: fontFor(400), fontSize: 22 },
           headerShadowVisible: false,
-          contentStyle: { backgroundColor: C.background },
+          contentStyle: { backgroundColor: C.surface },
         }}
       >
         {/* Everything except the login screen needs a signed-in account. */}

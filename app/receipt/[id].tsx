@@ -1,5 +1,5 @@
 import React, { useRef, useState, useCallback } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, Alert } from 'react-native';
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { captureRef } from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
@@ -8,7 +8,7 @@ import { logActivity } from '../../db/activity';
 import { billingStatus } from '../../lib/billing';
 import Receipt, { ReceiptData } from '../../components/Receipt';
 import { Button } from '../../components/ui';
-import { Share2 } from 'lucide-react-native';
+import { ReceiptText, Share2, TriangleAlert } from 'lucide-react-native';
 import { Account, Reading } from '../../types';
 import { Spacing, FontSize, Radius, useTheme, makeStyles } from '../../constants/theme';
 
@@ -55,6 +55,7 @@ export default function ReceiptScreen() {
   if (bill.kind !== 'amount') {
     return (
       <View style={styles.center}>
+        {bill.kind === 'check' ? <TriangleAlert size={32} color={C.warning} /> : <ReceiptText size={32} color={C.onSurfaceVariant} />}
         <Text style={styles.messageTitle}>
           {bill.kind === 'check' ? 'Check reading' : 'No receipt for this reading'}
         </Text>
@@ -63,9 +64,7 @@ export default function ReceiptScreen() {
             ? 'The present reading is lower than the previous reading, so no amount is billed. Correct the reading, or confirm it is a replaced meter, before making a receipt.'
             : 'There is nothing to bill: the month has no reading, or there is no previous reading to compare with.'}
         </Text>
-        <TouchableOpacity style={styles.secondaryBtn} onPress={() => router.back()}>
-          <Text style={styles.secondaryText}>Back</Text>
-        </TouchableOpacity>
+        <Button label="Back" kind="tonal" onPress={() => router.back()} />
       </View>
     );
   }
@@ -114,27 +113,25 @@ export default function ReceiptScreen() {
         <Receipt data={data} />
       </View>
 
-      <Button label={busy ? 'Making the image…' : 'Share receipt image'} icon={Share2} height={56} onPress={handleShare} busy={busy} />
-      <Button label="Close" kind="text" onPress={() => router.back()} />
+      <Button
+        label={busy ? 'Making the image…' : 'Share receipt image'}
+        icon={Share2}
+        height={56}
+        onPress={handleShare}
+        busy={busy}
+        style={{ alignSelf: 'stretch' }}
+      />
+      <Button label="Close" kind="text" onPress={() => router.back()} style={{ alignSelf: 'stretch' }} />
     </ScrollView>
   );
 }
 
 const useStyles = makeStyles((C) => ({
-  container: { flex: 1, backgroundColor: C.background },
+  container: { flex: 1, backgroundColor: C.surface },
   content: { padding: Spacing.md, alignItems: 'center', gap: Spacing.md },
-  shadow: { elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
+  // the paper receipt: a thin outline instead of a shadow (no shadows in the M3 look)
+  shadow: { borderWidth: C.sun ? 2 : 1, borderColor: C.sun ? C.onSurface : C.outlineVariant },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.lg, gap: Spacing.md },
-  messageTitle: { fontSize: FontSize.lg, fontWeight: '700', color: C.textPrimary, textAlign: 'center' },
-  message: { fontSize: FontSize.md, color: C.textSecondary, textAlign: 'center', lineHeight: 22 },
-  primaryBtn: {
-    alignSelf: 'stretch',
-    backgroundColor: C.primary,
-    borderRadius: Radius.md,
-    paddingVertical: Spacing.md,
-    alignItems: 'center',
-  },
-  primaryText: { color: C.onPrimary, fontWeight: '700', fontSize: FontSize.md },
-  secondaryBtn: { paddingVertical: Spacing.sm, paddingHorizontal: Spacing.lg, alignItems: 'center' },
-  secondaryText: { color: C.textSecondary, fontWeight: '600', fontSize: FontSize.md },
+  messageTitle: { fontSize: 20, color: C.onSurface, textAlign: 'center' },
+  message: { fontSize: FontSize.md, color: C.onSurfaceVariant, textAlign: 'center', lineHeight: 22 },
 }));

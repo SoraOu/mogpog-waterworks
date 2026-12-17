@@ -133,7 +133,7 @@ export default function BarangayScreen() {
 }
 
 const useStyles = makeStyles((C) => ({
-  container: { flex: 1, backgroundColor: C.background },
+  container: { flex: 1, backgroundColor: C.surface },
   head: { gap: 12, paddingHorizontal: Spacing.md, paddingBottom: Spacing.sm },
   chips: { gap: Spacing.sm, paddingRight: Spacing.md },
   list: { paddingBottom: Spacing.lg },

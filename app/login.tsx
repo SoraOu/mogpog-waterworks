@@ -1,18 +1,10 @@
 import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-} from 'react-native';
+import { View, Text, TextInput, Image, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { LogIn, TriangleAlert } from 'lucide-react-native';
+import { Button, Card } from '../components/ui';
 import { signIn } from '../lib/auth';
 import { syncNow } from '../lib/sync';
-import { Spacing, FontSize, Radius, useTheme, makeStyles } from '../constants/theme';
+import { Spacing, Radius, TOUCH, useTheme, makeStyles } from '../constants/theme';
 
 /**
  * Sign in with the admin website's account (same email and password as the
@@ -47,22 +39,29 @@ export default function LoginScreen() {
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title}>Mogpog Waterworks</Text>
-        <Text style={styles.subtitle}>Sign in with your account from the admin website.</Text>
+        <View style={styles.brand}>
+          <Image source={require('../assets/icon.png')} style={styles.logo} accessibilityIgnoresInvertColors />
+          <Text style={styles.title} accessibilityRole="header">
+            Mogpog Waterworks
+          </Text>
+          <Text style={styles.subtitle}>Sign in with your account from the admin website.</Text>
+        </View>
 
-        <View style={styles.card}>
+        <Card style={styles.card}>
           <Text style={styles.label}>Email</Text>
           <TextInput
             style={styles.input}
             value={email}
             onChangeText={setEmail}
             placeholder="name@example.com"
-            placeholderTextColor={C.textMuted}
+            placeholderTextColor={C.muted}
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="email-address"
             textContentType="username"
+            autoComplete="email"
             editable={!busy}
+            accessibilityLabel="Email"
           />
           <Text style={styles.label}>Password</Text>
           <TextInput
@@ -70,17 +69,29 @@ export default function LoginScreen() {
             value={password}
             onChangeText={setPassword}
             placeholder="Password"
-            placeholderTextColor={C.textMuted}
+            placeholderTextColor={C.muted}
             secureTextEntry
             textContentType="password"
+            autoComplete="password"
             editable={!busy}
             onSubmitEditing={onSignIn}
+            accessibilityLabel="Password"
           />
-          {error && <Text style={styles.error}>{error}</Text>}
-          <TouchableOpacity style={[styles.btn, busy && styles.btnBusy]} onPress={onSignIn} disabled={busy} activeOpacity={0.85}>
-            {busy ? <ActivityIndicator color={C.onPrimary} /> : <Text style={styles.btnText}>Sign in</Text>}
-          </TouchableOpacity>
-        </View>
+          {error && (
+            <View style={styles.error} accessibilityLiveRegion="assertive">
+              <TriangleAlert size={18} color={C.danger} />
+              <Text style={styles.errorText}>{error}</Text>
+            </View>
+          )}
+          <Button
+            label={busy ? 'Signing in…' : 'Sign in'}
+            icon={LogIn}
+            height={56}
+            onPress={onSignIn}
+            busy={busy}
+            style={{ marginTop: Spacing.sm }}
+          />
+        </Card>
 
         <Text style={styles.note}>
           Signing in needs internet once. After that you stay signed in, also offline, until you log out in Settings.
@@ -92,25 +103,31 @@ export default function LoginScreen() {
 }
 
 const useStyles = makeStyles((C) => ({
-  container: { flex: 1, backgroundColor: C.primary },
-  content: { flexGrow: 1, justifyContent: 'center', padding: Spacing.lg, gap: Spacing.md },
-  title: { fontSize: FontSize.xxl, fontWeight: '800', color: C.onPrimary, textAlign: 'center' },
-  subtitle: { fontSize: FontSize.md, color: C.onPrimary, textAlign: 'center' },
-  card: { backgroundColor: C.surface, borderRadius: Radius.lg, padding: Spacing.md, gap: Spacing.sm },
-  label: { fontSize: FontSize.sm, fontWeight: '700', color: C.textSecondary },
+  container: { flex: 1, backgroundColor: C.surface },
+  content: { flexGrow: 1, justifyContent: 'center', padding: Spacing.lg, gap: Spacing.lg },
+  brand: { alignItems: 'center', gap: Spacing.sm },
+  logo: { width: 72, height: 72, borderRadius: 18 },
+  title: { fontSize: 28, color: C.onSurface, textAlign: 'center' },
+  subtitle: { fontSize: 15, color: C.onSurfaceVariant, textAlign: 'center' },
+  card: { gap: Spacing.sm, padding: 20 },
+  label: { fontSize: 14, fontWeight: '500', color: C.onSurfaceVariant },
   input: {
-    backgroundColor: C.background,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    borderColor: C.border,
+    minHeight: 56,
+    borderRadius: Radius.sm,
+    borderWidth: C.sun ? 2 : 1,
+    borderColor: C.outline,
     paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm + 2,
-    fontSize: FontSize.md,
-    color: C.textPrimary,
+    fontSize: 16,
+    color: C.onSurface,
   },
-  error: { color: C.red, fontSize: FontSize.sm, fontWeight: '600' },
-  btn: { backgroundColor: C.primary, borderRadius: Radius.lg, paddingVertical: Spacing.md, alignItems: 'center', marginTop: Spacing.sm },
-  btnBusy: { opacity: 0.7 },
-  btnText: { color: C.onPrimary, fontWeight: '800', fontSize: FontSize.md },
-  note: { fontSize: FontSize.sm, color: C.onPrimary, textAlign: 'center', lineHeight: 20 },
+  error: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.sm,
+    padding: 12,
+    borderRadius: Radius.sm,
+    backgroundColor: C.dangerContainer,
+  },
+  errorText: { flex: 1, fontSize: 14, fontWeight: '500', color: C.danger },
+  note: { fontSize: 14, color: C.onSurfaceVariant, textAlign: 'center', lineHeight: 20, minHeight: TOUCH },
 }));

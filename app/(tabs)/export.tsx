@@ -11,7 +11,7 @@ import {
   Pressable,
 } from 'react-native';
 import { Check, ChevronDown, ChevronRight, Lock, TriangleAlert, Upload } from 'lucide-react-native';
-import { Button } from '../../components/ui';
+import { Button, ProgressBar } from '../../components/ui';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { useFocusEffect } from 'expo-router';
@@ -28,7 +28,7 @@ import { bytesToBase64 } from '../../excel/base64';
 import { encryptForAdmin, adminKeyFingerprint, AdminKeyError } from '../../lib/exportCrypto';
 import { purgeOldExports } from '../../lib/exportCleanup';
 import { ADMIN_PUBLIC_KEY } from '../../constants/adminKey';
-import { Spacing, FontSize, Radius, useTheme, makeStyles } from '../../constants/theme';
+import { Spacing, FontSize, Radius, useTheme, makeStyles, TOUCH } from '../../constants/theme';
 
 type BarangayMeta = { id: number; name: string };
 
@@ -149,9 +149,7 @@ export default function ExportScreen() {
           <Text style={styles.progressLabel}>{progress.done} / {progress.total} accounts read</Text>
           <Text style={styles.pct}>{pct}%</Text>
         </View>
-        <View style={styles.track}>
-          <View style={[styles.fill, { width: `${pct}%` as any }]} />
-        </View>
+        <ProgressBar value={pct / 100} height={8} color={C.success} />
       </View>
 
       {/* Export all */}
@@ -226,82 +224,74 @@ export default function ExportScreen() {
 const useStyles = makeStyles((C) => ({
   keyRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   exportChipRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  container: { flex: 1, backgroundColor: C.background },
-  content: { padding: Spacing.md, gap: Spacing.md },
+  container: { flex: 1, backgroundColor: C.surface },
+  content: { padding: Spacing.md, paddingTop: 4, gap: Spacing.md },
   card: {
-    backgroundColor: C.surface,
+    backgroundColor: C.surfaceContainerLow,
     borderRadius: Radius.lg,
     padding: Spacing.md,
-    gap: Spacing.sm,
-    borderWidth: 1,
-    borderColor: C.border,
+    gap: 12,
+    borderWidth: C.line,
+    borderColor: C.onSurface,
   },
-  cardTitle: { fontSize: FontSize.lg, fontWeight: '700', color: C.textPrimary },
-  hint: { fontSize: FontSize.sm, color: C.textSecondary, lineHeight: 20 },
+  cardTitle: { fontSize: 16, fontWeight: '500', color: C.onSurface },
+  hint: { fontSize: 14, color: C.onSurfaceVariant, lineHeight: 20 },
   monthBtn: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: C.background,
-    borderRadius: Radius.md,
-    padding: Spacing.md,
-    borderWidth: 1,
-    borderColor: C.border,
+    minHeight: TOUCH,
+    paddingHorizontal: 12,
+    borderRadius: Radius.sm,
+    borderWidth: C.sun ? 2 : 1,
+    borderColor: C.sun ? C.onSurface : C.outlineVariant,
   },
-  monthBtnText: { fontSize: FontSize.md, fontWeight: '600', color: C.primary },
-  monthBtnChevron: { fontSize: FontSize.lg, color: C.textMuted },
+  monthBtnText: { fontSize: 16, fontWeight: '500', color: C.onSurface },
   progressRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  progressLabel: { fontSize: FontSize.sm, color: C.textSecondary },
-  pct: { fontSize: FontSize.lg, fontWeight: '800', color: C.primary },
-  track: { height: 8, backgroundColor: C.border, borderRadius: Radius.full, overflow: 'hidden' },
-  fill: { height: 8, backgroundColor: C.green, borderRadius: Radius.full },
-  exportAllBtn: {
-    backgroundColor: C.primary,
-    borderRadius: Radius.lg,
-    paddingVertical: Spacing.md + 4,
-    alignItems: 'center',
-  },
-  exportAllText: { color: C.onPrimary, fontWeight: '700', fontSize: FontSize.md },
-  btnDisabled: { opacity: 0.5 },
-  emptyHint: { fontSize: FontSize.sm, color: C.textMuted },
+  progressLabel: { fontSize: 14, color: C.onSurfaceVariant, fontVariant: ['tabular-nums'] },
+  pct: { fontSize: 22, color: C.onSurface, fontVariant: ['tabular-nums'] },
+  emptyHint: { fontSize: 14, color: C.onSurfaceVariant },
   barangayRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: Spacing.sm + 2,
+    minHeight: 56,
     borderTopWidth: 1,
-    borderTopColor: C.border,
+    borderTopColor: C.sun ? C.onSurface : C.outlineVariant,
   },
-  barangayName: { fontSize: FontSize.md, color: C.textPrimary, fontWeight: '500' },
-  exportChip: { fontSize: FontSize.sm, color: C.primaryLight, fontWeight: '600' },
+  btnDisabled: { opacity: 0.5 },
+  barangayName: { fontSize: 16, color: C.onSurface },
+  exportChip: { fontSize: 14, color: C.primary, fontWeight: '500' },
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
   sheet: {
-    backgroundColor: C.surface,
-    borderTopLeftRadius: Radius.lg,
-    borderTopRightRadius: Radius.lg,
+    backgroundColor: C.surfaceContainerLow,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     padding: Spacing.md,
-    gap: Spacing.sm,
+    paddingBottom: Spacing.lg,
+    gap: Spacing.xs,
     maxHeight: '60%',
+    borderWidth: C.line,
+    borderColor: C.onSurface,
   },
   sheetHandle: {
-    width: 40,
+    width: 32,
     height: 4,
-    backgroundColor: C.border,
+    backgroundColor: C.outline,
     borderRadius: Radius.full,
     alignSelf: 'center',
     marginBottom: Spacing.sm,
   },
-  sheetTitle: { fontSize: FontSize.lg, fontWeight: '700', color: C.textPrimary, marginBottom: Spacing.sm },
+  sheetTitle: { fontSize: 22, color: C.onSurface, marginBottom: Spacing.sm },
   monthOption: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: Spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: C.border,
+    minHeight: TOUCH,
+    paddingHorizontal: 12,
+    borderRadius: Radius.sm,
   },
-  monthOptionActive: { backgroundColor: C.surfaceAlt },
-  monthOptionText: { fontSize: FontSize.md, color: C.textPrimary },
-  monthOptionTextActive: { fontWeight: '700', color: C.primary },
-  checkmark: { color: C.green, fontWeight: '700', fontSize: FontSize.md },
+  monthOptionActive: { backgroundColor: C.primaryContainer },
+  monthOptionText: { fontSize: 16, color: C.onSurface },
+  monthOptionTextActive: { fontWeight: '500', color: C.onPrimaryContainer },
 }));

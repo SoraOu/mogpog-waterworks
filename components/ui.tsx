@@ -101,7 +101,7 @@ export function IconButton({
         borderColor: C.onSurface,
       })}
     >
-      <Icon size={24} color={active ? C.background : color ?? C.onSurfaceVariant} />
+      <Icon size={24} color={active ? C.surface : color ?? C.onSurfaceVariant} />
     </Pressable>
   );
 }

@@ -475,7 +475,7 @@ export default function ReadingEntryScreen() {
 }
 
 const useStyles = makeStyles((C) => ({
-  container: { flex: 1, backgroundColor: C.background },
+  container: { flex: 1, backgroundColor: C.surface },
   content: { padding: Spacing.md, paddingTop: 0, gap: 12, paddingBottom: Spacing.lg },
 
   barTitle: { fontSize: 20, color: C.onSurface, fontWeight: C.sun ? '700' : '400' },
