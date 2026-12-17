@@ -1,14 +1,14 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { StatusColor } from '../types';
-import { Colors } from '../constants/theme';
+import { type Theme, useTheme, makeStyles } from '../constants/theme';
 
-const colorMap: Record<StatusColor, string> = {
-  green: Colors.green,
-  orange: Colors.orange,
-  red: Colors.red,
-  gray: Colors.gray,
-};
+const colorMap = (C: Theme): Record<StatusColor, string> => ({
+  green: C.green,
+  orange: C.orange,
+  red: C.red,
+  gray: C.gray,
+});
 
 interface Props {
   status: StatusColor;
@@ -16,16 +16,18 @@ interface Props {
 }
 
 export default function StatusDot({ status, size = 10 }: Props) {
+  const C = useTheme();
+  const styles = useStyles();
   return (
     <View
       style={[
         styles.dot,
-        { width: size, height: size, borderRadius: size / 2, backgroundColor: colorMap[status] },
+        { width: size, height: size, borderRadius: size / 2, backgroundColor: colorMap(C)[status] },
       ]}
     />
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((C) => ({
   dot: { flexShrink: 0 },
-});
+}));

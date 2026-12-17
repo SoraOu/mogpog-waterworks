@@ -47,6 +47,10 @@ if errorlevel 1 exit /b 1
 call :find_device
 if errorlevel 1 exit /b 1
 
+REM the app's own font (Roboto) - android is rebuilt by prebuild, so copy it in every time
+if not exist "android\app\src\main\assets\fonts" mkdir "android\app\src\main\assets\fonts"
+copy /y "assets\fonts\*.ttf" "android\app\src\main\assets\fonts\" >nul
+
 echo.
 echo Building the release APK. The first build can take several minutes...
 pushd android

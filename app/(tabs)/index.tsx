@@ -1,30 +1,31 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import {
-  View,
-  FlatList,
-  TextInput,
-  StyleSheet,
-  Text,
-  RefreshControl,
-  TouchableOpacity,
-} from 'react-native';
+// Home: this month's progress with Sync, then the barangays (mockup "M3 · Home").
+// The search finds barangays and, from 2 letters, names in every barangay.
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { View, FlatList, Text, RefreshControl } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
-import { getAllBarangays, searchAllAccounts } from '../../db/queries';
+import { getAllBarangays, searchAllAccounts, currentMonth } from '../../db/queries';
 import { Barangay, Account } from '../../types';
 import BarangayRow from '../../components/BarangayRow';
 import AccountRow from '../../components/AccountRow';
 import SyncBar from '../../components/SyncBar';
+import { ProgressBar, SearchBar, SectionHeader } from '../../components/ui';
 import { refreshSyncState, useSyncState } from '../../lib/sync';
-import { Colors, Spacing, FontSize, Radius } from '../../constants/theme';
+import { Spacing, useTheme, makeStyles } from '../../constants/theme';
 
-type SearchMode = 'barangay' | 'account';
+function monthName(m: string): string {
+  const [y, mo] = m.split('-');
+  return new Date(Number(y), Number(mo) - 1, 1).toLocaleDateString('en-PH', { year: 'numeric', month: 'long' });
+}
+
+type Row = { kind: 'barangay'; b: Barangay } | { kind: 'header'; title: string; note?: string } | { kind: 'account'; a: Account };
 
 export default function HomeScreen() {
+  const C = useTheme();
+  const styles = useStyles();
   const router = useRouter();
   const [barangays, setBarangays] = useState<Barangay[]>([]);
-  const [accountResults, setAccountResults] = useState<Account[]>([]);
+  const [names, setNames] = useState<Account[]>([]);
   const [query, setQuery] = useState('');
-  const [searchMode, setSearchMode] = useState<SearchMode>('barangay');
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(() => {
@@ -38,176 +39,127 @@ export default function HomeScreen() {
   const { lastDownloadAt } = useSyncState();
   useEffect(() => { load(); }, [lastDownloadAt, load]);
 
-  const onRefresh = () => {
-    setRefreshing(true);
-    load();
-    setRefreshing(false);
-  };
-
-  function handleQueryChange(text: string) {
+  function onQuery(text: string) {
     setQuery(text);
-    if (searchMode === 'account' && text.length >= 2) {
-      setAccountResults(searchAllAccounts(text));
-    } else {
-      setAccountResults([]);
-    }
+    setNames(text.trim().length >= 2 ? searchAllAccounts(text.trim()) : []);
   }
 
-  const filteredBarangays = barangays.filter((b) =>
-    b.name.toLowerCase().includes(query.toLowerCase())
+  const total = barangays.reduce((s, b) => s + b.totalAccounts, 0);
+  const done = barangays.reduce((s, b) => s + b.doneCount, 0);
+  const pct = total ? Math.round((done / total) * 100) : 0;
+
+  const rows: Row[] = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = barangays.filter((b) => b.name.toLowerCase().includes(q));
+    const out: Row[] = [
+      { kind: 'header', title: 'Barangays', note: q ? `${list.length} found` : `${barangays.length} assigned` },
+      ...list.map((b) => ({ kind: 'barangay' as const, b })),
+    ];
+    if (q.length >= 2) {
+      out.push({ kind: 'header', title: 'Names', note: `${names.length} found` });
+      out.push(...names.map((a) => ({ kind: 'account' as const, a })));
+    }
+    return out;
+  }, [barangays, names, query]);
+
+  const progress = (
+    <View style={styles.progressCard}>
+      <View style={styles.progressTop}>
+        <Text style={styles.progressLabel}>{monthName(currentMonth())}</Text>
+        <Text style={styles.progressLabel}>
+          {done} of {total} read
+        </Text>
+      </View>
+      <Text style={styles.pct} accessibilityLabel={`${pct} percent read`}>
+        {pct}%
+      </Text>
+      <ProgressBar
+        value={total ? done / total : 0}
+        height={8}
+        color={C.primary}
+        track={C.sun ? '#FFFFFF' : C.dark ? '#33658A' : '#A9CDE6'}
+      />
+      <SyncBar />
+    </View>
   );
 
-  const totalAccounts = barangays.reduce((s, b) => s + b.totalAccounts, 0);
-  const totalDone = barangays.reduce((s, b) => s + b.doneCount, 0);
-  const totalIssues = barangays.reduce((s, b) => s + b.issueCount, 0);
-
   return (
-    <View style={styles.container}>
-      {/* Summary banner */}
-      <View style={styles.banner}>
-        <View style={styles.stat}>
-          <Text style={styles.statNum}>{totalAccounts}</Text>
-          <Text style={styles.statLabel}>Total</Text>
+    <FlatList
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      data={rows}
+      keyExtractor={(r, i) => (r.kind === 'barangay' ? `b${r.b.id}` : r.kind === 'account' ? `a${r.a.id}` : `h${i}`)}
+      ListHeaderComponent={
+        <View style={styles.head}>
+          {progress}
+          <SearchBar value={query} onChangeText={onQuery} placeholder="Search barangay or name" />
         </View>
-        <View style={styles.divider} />
-        <View style={styles.stat}>
-          <Text style={[styles.statNum, { color: Colors.green }]}>{totalDone}</Text>
-          <Text style={styles.statLabel}>Done</Text>
-        </View>
-        <View style={styles.divider} />
-        <View style={styles.stat}>
-          <Text style={[styles.statNum, { color: Colors.orange }]}>{totalIssues}</Text>
-          <Text style={styles.statLabel}>Issues</Text>
-        </View>
-        <View style={styles.divider} />
-        <View style={styles.stat}>
-          <Text style={[styles.statNum, { color: Colors.gray }]}>{totalAccounts - totalDone}</Text>
-          <Text style={styles.statLabel}>Pending</Text>
-        </View>
-      </View>
-
-      <SyncBar />
-
-      {/* Search mode toggle */}
-      <View style={styles.toggleRow}>
-        <TouchableOpacity
-          style={[styles.toggleBtn, searchMode === 'barangay' && styles.toggleActive]}
-          onPress={() => { setSearchMode('barangay'); setQuery(''); setAccountResults([]); }}
-        >
-          <Text style={[styles.toggleText, searchMode === 'barangay' && styles.toggleTextActive]}>Barangay</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.toggleBtn, searchMode === 'account' && styles.toggleActive]}
-          onPress={() => { setSearchMode('account'); setQuery(''); setAccountResults([]); }}
-        >
-          <Text style={[styles.toggleText, searchMode === 'account' && styles.toggleTextActive]}>Account Search</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Search */}
-      <View style={styles.searchWrap}>
-        <TextInput
-          style={styles.search}
-          placeholder={searchMode === 'barangay' ? 'Search barangay...' : 'Search all accounts...'}
-          placeholderTextColor={Colors.textMuted}
-          value={query}
-          onChangeText={handleQueryChange}
-          clearButtonMode="while-editing"
-        />
-      </View>
-
-      {/* Results */}
-      {searchMode === 'barangay' ? (
-        <FlatList
-          data={filteredBarangays}
-          keyExtractor={(b) => String(b.id)}
-          renderItem={({ item }) => (
+      }
+      renderItem={({ item }) => {
+        if (item.kind === 'header') return <SectionHeader title={item.title} note={item.note} />;
+        if (item.kind === 'barangay') {
+          return (
             <BarangayRow
-              barangay={item}
-              onPress={() => router.push(`/barangay/${item.id}?name=${encodeURIComponent(item.name)}`)}
+              barangay={item.b}
+              onPress={() => router.push(`/barangay/${item.b.id}?name=${encodeURIComponent(item.b.name)}`)}
             />
-          )}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-          ListEmptyComponent={
-            <View style={styles.empty}>
-              <Text style={styles.emptyTitle}>No barangays yet</Text>
-              <Text style={styles.emptyBody}>Tap Sync now to download the subscriber list from the website.</Text>
-            </View>
-          }
+          );
+        }
+        return (
+          <View style={styles.nameRow}>
+            <AccountRow account={item.a} showBarangay onPress={() => router.push(`/account/${item.a.id}`)} />
+          </View>
+        );
+      }}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => {
+            setRefreshing(true);
+            load();
+            setRefreshing(false);
+          }}
         />
-      ) : (
-        <FlatList
-          data={accountResults}
-          keyExtractor={(a) => String(a.id)}
-          renderItem={({ item }) => (
-            <View>
-              <Text style={styles.barangayLabel}>{item.barangayName}</Text>
-              <AccountRow
-                account={item}
-                onPress={() => router.push(`/account/${item.id}`)}
-              />
-            </View>
-          )}
-          ListEmptyComponent={
-            <View style={styles.empty}>
-              <Text style={styles.emptyBody}>
-                {query.length < 2 ? 'Type at least 2 characters to search.' : 'No accounts found.'}
-              </Text>
-            </View>
-          }
-        />
-      )}
-    </View>
+      }
+      ListEmptyComponent={null}
+      ListFooterComponent={
+        barangays.length === 0 ? (
+          <View style={styles.empty}>
+            <Text style={styles.emptyTitle}>No barangays yet</Text>
+            <Text style={styles.emptyBody}>Tap Sync to download the subscriber list from the website.</Text>
+          </View>
+        ) : query.trim().length === 1 ? (
+          <Text style={styles.hint}>Type 2 letters or more to search names too.</Text>
+        ) : null
+      }
+    />
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.background },
-  banner: {
-    flexDirection: 'row',
-    backgroundColor: Colors.primary,
-    paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.lg,
+const useStyles = makeStyles((C) => ({
+  container: { flex: 1, backgroundColor: C.background },
+  content: { paddingHorizontal: Spacing.md, paddingBottom: Spacing.md, gap: 12 },
+  head: { gap: 12, paddingTop: 4 },
+  progressCard: {
+    backgroundColor: C.primaryContainer,
+    borderRadius: 16,
+    padding: 20,
+    gap: 12,
+    borderWidth: C.line,
+    borderColor: C.onSurface,
   },
-  stat: { flex: 1, alignItems: 'center' },
-  statNum: { fontSize: FontSize.xl, fontWeight: '800', color: '#fff' },
-  statLabel: { fontSize: FontSize.xs, color: 'rgba(255,255,255,0.7)', marginTop: 2 },
-  divider: { width: 1, backgroundColor: 'rgba(255,255,255,0.2)', marginHorizontal: 4 },
-  toggleRow: {
-    flexDirection: 'row',
-    backgroundColor: Colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+  progressTop: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+  progressLabel: { fontSize: 14, fontWeight: '500', color: C.onPrimaryContainer, fontVariant: ['tabular-nums'] },
+  pct: { fontSize: 45, lineHeight: 52, color: C.onPrimaryContainer, fontVariant: ['tabular-nums'] },
+  nameRow: {
+    backgroundColor: C.surfaceContainerLow,
+    borderRadius: 12,
+    overflow: 'hidden',
+    borderWidth: C.line,
+    borderColor: C.onSurface,
   },
-  toggleBtn: {
-    flex: 1,
-    paddingVertical: Spacing.sm + 2,
-    alignItems: 'center',
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
-  },
-  toggleActive: { borderBottomColor: Colors.primary },
-  toggleText: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.textMuted },
-  toggleTextActive: { color: Colors.primary },
-  searchWrap: { padding: Spacing.sm, backgroundColor: Colors.surface, borderBottomWidth: 1, borderBottomColor: Colors.border },
-  search: {
-    backgroundColor: Colors.background,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    fontSize: FontSize.md,
-    color: Colors.textPrimary,
-  },
-  empty: { padding: Spacing.xl, alignItems: 'center', gap: Spacing.sm },
-  emptyTitle: { fontSize: FontSize.lg, fontWeight: '700', color: Colors.textSecondary },
-  emptyBody: { fontSize: FontSize.md, color: Colors.textMuted, textAlign: 'center' },
-  barangayLabel: {
-    fontSize: FontSize.xs,
-    fontWeight: '700',
-    color: Colors.textMuted,
-    paddingHorizontal: Spacing.md,
-    paddingTop: Spacing.sm,
-    textTransform: 'uppercase',
-    backgroundColor: Colors.background,
-  },
-});
+  empty: { padding: Spacing.lg, alignItems: 'center', gap: 6 },
+  emptyTitle: { fontSize: 16, fontWeight: '500', color: C.onSurface },
+  emptyBody: { fontSize: 14, color: C.onSurfaceVariant, textAlign: 'center' },
+  hint: { fontSize: 14, color: C.onSurfaceVariant, textAlign: 'center', padding: Spacing.sm },
+}));

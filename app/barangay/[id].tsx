@@ -1,15 +1,9 @@
+// One barangay's names (mockup "M3 · Barangay"): search, filter chips, rows with a
+// status mark. Long press a name to mark it "No reading" for this month.
 import React, { useCallback, useState } from 'react';
-import {
-  View,
-  FlatList,
-  TextInput,
-  Text,
-  StyleSheet,
-  RefreshControl,
-  TouchableOpacity,
-  Alert,
-} from 'react-native';
+import { View, FlatList, Text, ScrollView, Alert } from 'react-native';
 import { useLocalSearchParams, useRouter, useFocusEffect, useNavigation } from 'expo-router';
+import { ArrowDownAZ, ArrowUpAZ, Check } from 'lucide-react-native';
 import {
   getAccountsByBarangay,
   markNoReading,
@@ -20,14 +14,20 @@ import {
 } from '../../db/queries';
 import { Account } from '../../types';
 import AccountRow from '../../components/AccountRow';
-import { Colors, Spacing, FontSize, Radius } from '../../constants/theme';
+import { Chip, SearchBar } from '../../components/ui';
+import { Spacing, useTheme, makeStyles } from '../../constants/theme';
+
+type Filter = 'all' | 'todo' | 'read' | 'issues';
 
 export default function BarangayScreen() {
+  const C = useTheme();
+  const styles = useStyles();
   const { id, name } = useLocalSearchParams<{ id: string; name: string }>();
   const router = useRouter();
   const navigation = useNavigation();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
   const [sortField, setSortField] = useState<SortField>('name');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
 
@@ -38,11 +38,14 @@ export default function BarangayScreen() {
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  function toggleSort(field: SortField) {
-    if (sortField === field) {
-      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+  function nextSort() {
+    // A-Z, Z-A, by status
+    if (sortField === 'name' && sortDir === 'asc') setSortDir('desc');
+    else if (sortField === 'name') {
+      setSortField('status');
+      setSortDir('asc');
     } else {
-      setSortField(field);
+      setSortField('name');
       setSortDir('asc');
     }
   }
@@ -50,91 +53,68 @@ export default function BarangayScreen() {
   function handleMarkNoReading(account: Account) {
     const month = currentMonth();
     const readerName = getSetting('reader_name');
-    Alert.alert(
-      'Mark as No Reading',
-      `Mark "${account.subscriberName}" as No Reading for ${month}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Confirm',
-          onPress: () => {
-            markNoReading(account.id, month, readerName);
-            load();
-          },
+    Alert.alert('Mark as No reading', `Mark "${account.subscriberName}" as No reading for ${month}?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Mark',
+        onPress: () => {
+          markNoReading(account.id, month, readerName);
+          load();
         },
-      ]
-    );
+      },
+    ]);
   }
 
-  const filtered = accounts.filter((a) =>
-    a.subscriberName.toLowerCase().includes(query.toLowerCase())
+  const isIssue = (a: Account) => a.currentMonthStatus === 'orange' || a.currentMonthStatus === 'red';
+  const counts = {
+    all: accounts.length,
+    todo: accounts.filter((a) => a.currentMonthStatus === 'gray').length,
+    read: accounts.filter((a) => a.currentMonthStatus === 'green').length,
+    issues: accounts.filter(isIssue).length,
+  };
+
+  const q = query.trim().toLowerCase();
+  const shown = accounts.filter(
+    (a) =>
+      a.subscriberName.toLowerCase().includes(q) &&
+      (filter === 'all' ||
+        (filter === 'todo' && a.currentMonthStatus === 'gray') ||
+        (filter === 'read' && a.currentMonthStatus === 'green') ||
+        (filter === 'issues' && isIssue(a)))
   );
 
-  const done = accounts.filter((a) => a.currentMonthStatus !== 'gray').length;
-  const issues = accounts.filter((a) => ['orange', 'red'].includes(a.currentMonthStatus)).length;
-  const pending = accounts.filter((a) => a.currentMonthStatus === 'gray').length;
-
-  const sortLabel = (field: SortField) => {
-    if (sortField !== field) return field === 'name' ? 'A-Z' : 'Status';
-    if (field === 'name') return sortDir === 'asc' ? 'A-Z ↑' : 'Z-A ↓';
-    return sortDir === 'asc' ? 'Status ↑' : 'Status ↓';
-  };
+  const FILTERS: [Filter, string][] = [
+    ['all', `All · ${counts.all}`],
+    ['todo', `To read · ${counts.todo}`],
+    ['read', `Read · ${counts.read}`],
+    ['issues', `Issues · ${counts.issues}`],
+  ];
+  const sortLabel = sortField === 'status' ? 'By status' : sortDir === 'asc' ? 'A to Z' : 'Z to A';
 
   return (
     <View style={styles.container}>
-      {/* Counters */}
-      <View style={styles.counters}>
-        <View style={[styles.chip, { backgroundColor: Colors.greenLight }]}>
-          <Text style={[styles.chipNum, { color: Colors.green }]}>{done}</Text>
-          <Text style={[styles.chipLabel, { color: Colors.green }]}>Done</Text>
-        </View>
-        <View style={[styles.chip, { backgroundColor: Colors.orangeLight }]}>
-          <Text style={[styles.chipNum, { color: Colors.orange }]}>{issues}</Text>
-          <Text style={[styles.chipLabel, { color: Colors.orange }]}>Issues</Text>
-        </View>
-        <View style={[styles.chip, { backgroundColor: Colors.grayLight }]}>
-          <Text style={[styles.chipNum, { color: Colors.gray }]}>{pending}</Text>
-          <Text style={[styles.chipLabel, { color: Colors.gray }]}>Pending</Text>
-        </View>
-      </View>
-
-      {/* Sort + Add */}
-      <View style={styles.toolbar}>
-        <View style={styles.sortRow}>
-          <Text style={styles.sortLabel}>Sort:</Text>
-          <TouchableOpacity
-            style={[styles.sortBtn, sortField === 'name' && styles.sortBtnActive]}
-            onPress={() => toggleSort('name')}
-          >
-            <Text style={[styles.sortBtnText, sortField === 'name' && styles.sortBtnTextActive]}>
-              {sortLabel('name')}
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.sortBtn, sortField === 'status' && styles.sortBtnActive]}
-            onPress={() => toggleSort('status')}
-          >
-            <Text style={[styles.sortBtnText, sortField === 'status' && styles.sortBtnTextActive]}>
-              {sortLabel('status')}
-            </Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* Search */}
-      <View style={styles.searchWrap}>
-        <TextInput
-          style={styles.search}
-          placeholder="Search account..."
-          placeholderTextColor={Colors.textMuted}
-          value={query}
-          onChangeText={setQuery}
-          clearButtonMode="while-editing"
-        />
+      <View style={styles.head}>
+        <SearchBar value={query} onChangeText={setQuery} placeholder="Search name" />
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+          {FILTERS.map(([f, label]) => (
+            <Chip
+              key={f}
+              label={label}
+              selected={filter === f}
+              icon={filter === f ? Check : undefined}
+              onPress={() => setFilter(f)}
+            />
+          ))}
+          <Chip
+            label={sortLabel}
+            icon={sortField === 'name' && sortDir === 'desc' ? ArrowUpAZ : ArrowDownAZ}
+            onPress={nextSort}
+          />
+        </ScrollView>
       </View>
 
       <FlatList
-        data={filtered}
+        data={shown}
         keyExtractor={(a) => String(a.id)}
         renderItem={({ item }) => (
           <AccountRow
@@ -144,70 +124,18 @@ export default function BarangayScreen() {
           />
         )}
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text style={styles.emptyText}>No accounts found.</Text>
-          </View>
+          <Text style={styles.empty}>{accounts.length ? 'No names match.' : 'No names in this barangay yet.'}</Text>
         }
+        contentContainerStyle={styles.list}
       />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.background },
-  counters: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-    padding: Spacing.md,
-    backgroundColor: Colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-  },
-  chip: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: Spacing.sm,
-    borderRadius: Radius.md,
-    gap: 2,
-  },
-  chipNum: { fontSize: FontSize.xl, fontWeight: '800' },
-  chipLabel: { fontSize: FontSize.xs, fontWeight: '600' },
-  toolbar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    backgroundColor: Colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-  },
-  sortRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
-  sortLabel: { fontSize: FontSize.sm, color: Colors.textMuted, fontWeight: '600' },
-  sortBtn: {
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 4,
-    borderRadius: Radius.full,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  sortBtnActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  sortBtnText: { fontSize: FontSize.xs, color: Colors.textSecondary, fontWeight: '600' },
-  sortBtnTextActive: { color: '#fff' },
-  searchWrap: {
-    padding: Spacing.sm,
-    backgroundColor: Colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-  },
-  search: {
-    backgroundColor: Colors.background,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    fontSize: FontSize.md,
-    color: Colors.textPrimary,
-  },
-  empty: { padding: Spacing.xl, alignItems: 'center' },
-  emptyText: { fontSize: FontSize.md, color: Colors.textMuted },
-});
+const useStyles = makeStyles((C) => ({
+  container: { flex: 1, backgroundColor: C.background },
+  head: { gap: 12, paddingHorizontal: Spacing.md, paddingBottom: Spacing.sm },
+  chips: { gap: Spacing.sm, paddingRight: Spacing.md },
+  list: { paddingBottom: Spacing.lg },
+  empty: { fontSize: 15, color: C.onSurfaceVariant, textAlign: 'center', padding: Spacing.lg },
+}));

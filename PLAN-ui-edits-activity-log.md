@@ -3,7 +3,12 @@
 Status: decided with the owner 2026-12-17.
 Built 2026-12-17: SQL `004` (run on Supabase, check script passed); phone side of
 parts B and C (type check passes; not yet tested on a phone). Website side and
-part A not built yet.
+part A built 2026-12-17 (type check passes; installed on the
+owner's phone, not yet checked on it): M3 tonal colors with dark mode (follows the
+phone) and sunlight mode, Roboto bundled (assets/fonts, one file per weight, applied
+by `makeStyles`), lucide icons instead of emoji, Home / Barangay / Account / Read
+meter as in the mockup, Meter drop icon and navy splash. The website side of part B
+and C is not built yet.
 Repos: `mogpog-waterworks` (phone app, branch `offline-sync`) and `admin-system` (website).
 Order of work: part B (edits) and C (log) first, then part A (new look). Section 9.
 

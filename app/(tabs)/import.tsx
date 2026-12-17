@@ -17,7 +17,9 @@ import { base64ToBytes } from '../../excel/base64';
 import { FormatError, parseOfficialWorkbook, readOfficialWorkbook, ParseResult } from '../../excel/importParser';
 import { planImport, ImportPlan } from '../../excel/importPlan';
 import { ImportLog } from '../../types';
-import { Colors, Spacing, FontSize, Radius } from '../../constants/theme';
+import { Spacing, FontSize, Radius, useTheme, makeStyles } from '../../constants/theme';
+import { Button } from '../../components/ui';
+import { FolderOpen } from 'lucide-react-native';
 
 /** Content hash of the file bytes (two 32-bit hashes + length), used to warn about re-importing the same file. */
 function hashBytes(bytes: Uint8Array): string {
@@ -39,6 +41,8 @@ interface Pending {
 }
 
 export default function ImportScreen() {
+  const C = useTheme();
+  const styles = useStyles();
   const [loading, setLoading] = useState(false);
   const [importLog, setImportLog] = useState<ImportLog[]>([]);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -153,18 +157,13 @@ export default function ImportScreen() {
           the 12 monthly PRESENT readings, last payment, balance and remarks.{'\n\n'}
           You will see a summary to confirm before anything is saved.
         </Text>
-        <TouchableOpacity
-          style={[styles.btn, loading && styles.btnDisabled]}
+        <Button
+          label={loading && !pending ? 'Reading the file…' : 'Pick .xlsx file'}
+          icon={FolderOpen}
+          height={56}
           onPress={handlePick}
-          disabled={loading}
-          activeOpacity={0.8}
-        >
-          {loading && !pending ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.btnText}>📂  Pick .xlsx file</Text>
-          )}
-        </TouchableOpacity>
+          busy={loading}
+        />
       </View>
 
       {pending && plan && parsed && (
@@ -235,7 +234,7 @@ export default function ImportScreen() {
             activeOpacity={0.8}
           >
             {loading ? (
-              <ActivityIndicator color="#fff" />
+              <ActivityIndicator color={C.onPrimary} />
             ) : (
               <Text style={styles.btnText}>Import {plan.items.length} subscribers</Text>
             )}
@@ -269,6 +268,8 @@ export default function ImportScreen() {
 }
 
 function Stat({ label, value }: { label: string; value: number }) {
+  const C = useTheme();
+  const styles = useStyles();
   return (
     <View style={styles.stat}>
       <Text style={styles.statValue}>{value.toLocaleString('en-PH')}</Text>
@@ -277,59 +278,59 @@ function Stat({ label, value }: { label: string; value: number }) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.background },
+const useStyles = makeStyles((C) => ({
+  container: { flex: 1, backgroundColor: C.background },
   content: { padding: Spacing.md, gap: Spacing.md },
   card: {
-    backgroundColor: Colors.surface,
+    backgroundColor: C.surface,
     borderRadius: Radius.lg,
     padding: Spacing.md,
     gap: Spacing.sm,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: C.border,
   },
-  cardTitle: { fontSize: FontSize.lg, fontWeight: '700', color: Colors.textPrimary },
-  cardBody: { fontSize: FontSize.sm, color: Colors.textSecondary, lineHeight: 20 },
-  fileName: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.textPrimary },
+  cardTitle: { fontSize: FontSize.lg, fontWeight: '700', color: C.textPrimary },
+  cardBody: { fontSize: FontSize.sm, color: C.textSecondary, lineHeight: 20 },
+  fileName: { fontSize: FontSize.sm, fontWeight: '600', color: C.textPrimary },
   btn: {
-    backgroundColor: Colors.primary,
+    backgroundColor: C.primary,
     borderRadius: Radius.md,
     paddingVertical: Spacing.md,
     alignItems: 'center',
     marginTop: Spacing.sm,
   },
   btnDisabled: { opacity: 0.5 },
-  btnText: { color: '#fff', fontWeight: '700', fontSize: FontSize.md },
+  btnText: { color: C.onPrimary, fontWeight: '700', fontSize: FontSize.md },
   cancelBtn: { paddingVertical: Spacing.sm, alignItems: 'center' },
-  cancelText: { color: Colors.textSecondary, fontWeight: '600', fontSize: FontSize.md },
+  cancelText: { color: C.textSecondary, fontWeight: '600', fontSize: FontSize.md },
   statGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
   stat: {
     flexGrow: 1,
     flexBasis: '45%',
-    backgroundColor: Colors.surfaceAlt,
+    backgroundColor: C.surfaceAlt,
     borderRadius: Radius.md,
     padding: Spacing.sm,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: C.border,
   },
-  statValue: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.primary },
-  statLabel: { fontSize: FontSize.xs, color: Colors.textSecondary, fontWeight: '600' },
+  statValue: { fontSize: FontSize.lg, fontWeight: '800', color: C.primary },
+  statLabel: { fontSize: FontSize.xs, color: C.textSecondary, fontWeight: '600' },
   warnBox: {
-    backgroundColor: Colors.surfaceAlt,
+    backgroundColor: C.surfaceAlt,
     borderRadius: Radius.md,
     padding: Spacing.sm,
     gap: 4,
     borderWidth: 1,
-    borderColor: Colors.orange,
+    borderColor: C.orange,
   },
-  warnTitle: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.orange },
-  warnText: { fontSize: FontSize.xs, color: Colors.textSecondary, lineHeight: 18 },
+  warnTitle: { fontSize: FontSize.sm, fontWeight: '700', color: C.orange },
+  warnText: { fontSize: FontSize.xs, color: C.textSecondary, lineHeight: 18 },
   logRow: {
     paddingVertical: Spacing.sm,
     borderTopWidth: 1,
-    borderTopColor: Colors.border,
+    borderTopColor: C.border,
     gap: 2,
   },
-  logFile: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.textPrimary },
-  logMeta: { fontSize: FontSize.xs, color: Colors.textMuted },
-});
+  logFile: { fontSize: FontSize.sm, fontWeight: '600', color: C.textPrimary },
+  logMeta: { fontSize: FontSize.xs, color: C.textMuted },
+}));

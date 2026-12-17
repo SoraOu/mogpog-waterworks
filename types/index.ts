@@ -51,6 +51,8 @@ export interface Account {
   /** Set while a delete request waits for the website Admin. */
   deleteRequestedAt: string | null;
   currentMonthStatus: StatusColor; // derived
+  /** This month's reading remark, if there is a reading ("Blurred meter", ...). */
+  currentMonthRemark?: ReadingRemark | null;
 }
 
 export interface Reading {

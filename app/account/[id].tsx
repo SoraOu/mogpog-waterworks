@@ -1,16 +1,20 @@
-import React, { useCallback, useState } from 'react';
+// One subscriber (mockup "M3 · Account"): status chips, previous reading with the
+// Read meter button, balance and last payment, and the readings.
+import React, { useCallback, useLayoutEffect, useState } from 'react';
+import { View, Text, ScrollView, Pressable, Modal, TextInput, Alert } from 'react-native';
+import { useLocalSearchParams, useRouter, useFocusEffect, useNavigation } from 'expo-router';
 import {
-  View,
-  Text,
-  ScrollView,
-  TouchableOpacity,
-  StyleSheet,
-  Modal,
-  Pressable,
-  TextInput,
-  Alert,
-} from 'react-native';
-import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
+  Check,
+  ChevronRight,
+  Clock,
+  Gauge,
+  Hourglass,
+  Pencil,
+  ReceiptText,
+  Trash2,
+  TriangleAlert,
+  Undo2,
+} from 'lucide-react-native';
 import {
   getAccount,
   getReadingsForAccount,
@@ -19,14 +23,15 @@ import {
   deleteReading,
   requestAccountDelete,
   cancelAccountDelete,
+  currentMonth,
 } from '../../db/queries';
 import { logActivity } from '../../db/activity';
 import { EditField, waitingEditFields } from '../../db/accountEdits';
 import { refreshSyncState, syncNow } from '../../lib/sync';
 import { Account, Reading, LineStatus, MeterStatus } from '../../types';
-import StatusDot from '../../components/StatusDot';
 import { billingStatus, formatCuM, formatPeso } from '../../lib/billing';
-import { Colors, Spacing, FontSize, Radius } from '../../constants/theme';
+import { Button, Card, Chip, IconButton, SectionHeader } from '../../components/ui';
+import { Spacing, Radius, TOUCH, useTheme, makeStyles } from '../../constants/theme';
 
 function monthLabel(m: string) {
   const [y, mo] = m.split('-');
@@ -34,10 +39,9 @@ function monthLabel(m: string) {
   return d.toLocaleDateString('en-PH', { year: 'numeric', month: 'long' });
 }
 
-function readingStatusColor(r: Reading) {
-  if (r.presentReading === null) return 'orange' as const;
-  if (r.remark && r.remark !== 'No issue') return 'orange' as const;
-  return 'green' as const;
+function shortMonth(m: string) {
+  const [y, mo] = m.split('-');
+  return new Date(Number(y), Number(mo) - 1, 1).toLocaleDateString('en-PH', { month: 'short' });
 }
 
 const LINE_STATUSES: LineStatus[] = [
@@ -51,6 +55,9 @@ const LINE_STATUSES: LineStatus[] = [
 const METER_STATUSES: MeterStatus[] = ['In-service', 'Blurred'];
 
 export default function AccountDetailScreen() {
+  const C = useTheme();
+  const styles = useStyles();
+  const navigation = useNavigation();
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const [account, setAccount] = useState<Account | null>(null);
@@ -76,16 +83,7 @@ export default function AccountDetailScreen() {
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  if (!account) return null;
 
-  const lineStatusColor: Record<string, string> = {
-    Operational: Colors.green,
-    Disconnected: Colors.red,
-    'No Occupant': Colors.orange,
-    'Temporary Closed': Colors.orange,
-    'Pending Verification': Colors.orange,
-    'High Consumption': Colors.red,
-  };
 
   function openEdit() {
     setEditName(account!.subscriberName);
@@ -192,131 +190,179 @@ export default function AccountDetailScreen() {
     router.push(`/reading/${id}?month=${r.month}`);
   }
 
-  return (
-    <View style={{ flex: 1, backgroundColor: Colors.background }}>
-      <ScrollView contentContainerStyle={styles.content}>
-        {/* Subscriber info card */}
-        <View style={styles.card}>
-          <View style={styles.cardHeader}>
-            <Text style={styles.subscriberName}>{account.subscriberName}</Text>
-            <TouchableOpacity style={styles.editAccountBtn} onPress={openEdit}>
-              <Text style={styles.editAccountBtnText}>✏️ Edit</Text>
-            </TouchableOpacity>
-          </View>
-          <View style={styles.infoGrid}>
-            <InfoRow label="Type" value={account.type} />
-            <InfoRow
-              label="Line Status"
-              value={account.lineStatus}
-              valueColor={lineStatusColor[account.lineStatus]}
+  // top bar: name, Edit and Delete
+  useLayoutEffect(() => {
+    if (!account) return;
+    navigation.setOptions({
+      title: account.subscriberName,
+      headerRight: () => (
+        <View style={{ flexDirection: 'row' }}>
+          <IconButton icon={Pencil} label="Edit details" onPress={openEdit} />
+          {!account.deleteRequestedAt && (
+            <IconButton
+              icon={Trash2}
+              label={account.webId ? 'Ask the office to delete' : 'Delete'}
+              onPress={handleDeleteAccount}
             />
-            <InfoRow
-              label="Meter"
-              value={account.meterStatus}
-              valueColor={account.meterStatus === 'Blurred' ? Colors.orange : Colors.green}
-            />
-            <InfoRow label="Barangay" value={account.barangayName} />
-            {account.yearLastPayment && (
-              <InfoRow label="Last Payment" value={`${account.monthLastPayment ?? '?'} ${account.yearLastPayment}`} />
-            )}
-            {account.remainingBalance != null && (
-              <InfoRow
-                label="Balance"
-                value={`₱${account.remainingBalance.toLocaleString('en-PH', { minimumFractionDigits: 2 })}`}
-                valueColor={account.remainingBalance > 0 ? Colors.red : Colors.green}
-              />
-            )}
-            {account.previousReading != null && (
-              <InfoRow label="Previous Reading" value={`${account.previousReading} m³`} />
-            )}
-            {account.remarks ? <InfoRow label="Remarks" value={account.remarks} /> : null}
-          </View>
-          {waitingFields.length ? (
-            <View style={styles.editWaiting}>
-              <Text style={styles.editWaitingText}>
-                Changed here, not on the website yet: {waitingFields.map((f) => FIELD_LABEL[f]).join(', ')}.
-                It is sent on the next Sync and the website applies it.
-              </Text>
-            </View>
-          ) : null}
-          {account.deleteRequestedAt ? (
-            <View style={styles.deleteWaiting}>
-              <Text style={styles.deleteWaitingText}>⏳ Delete waiting for the office</Text>
-              <TouchableOpacity style={styles.deleteAccountBtn} onPress={handleCancelDelete}>
-                <Text style={styles.cancelDeleteBtnText}>Cancel delete</Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <TouchableOpacity style={styles.deleteAccountBtn} onPress={handleDeleteAccount}>
-              <Text style={styles.deleteAccountBtnText}>🗑 Delete Account</Text>
-            </TouchableOpacity>
           )}
         </View>
+      ),
+    });
+  });
 
-        {/* Reading history */}
-        <Text style={styles.sectionTitle}>Reading History</Text>
-        {readings.length === 0 && (
-          <View style={styles.emptyReadings}>
-            <Text style={styles.emptyText}>No readings recorded yet.</Text>
+  if (!account) return null;
+
+  const month = currentMonth();
+  const thisMonth = readings.find((r) => r.month === month) ?? null;
+  const lineOk = account.lineStatus === 'Operational';
+  const meterOk = account.meterStatus !== 'Blurred';
+
+  return (
+    <View style={styles.container}>
+      <ScrollView contentContainerStyle={styles.content}>
+        {/* status chips */}
+        <View style={styles.chips}>
+          <Chip label={account.barangayName} fg={C.onSurfaceVariant} bg={C.surfaceContainerHigh} />
+          <Chip label={account.type} fg={C.onPrimaryContainer} bg={C.primaryContainer} />
+          <Chip
+            label={account.lineStatus}
+            icon={lineOk ? Check : TriangleAlert}
+            fg={lineOk ? C.success : C.warning}
+            bg={lineOk ? C.successContainer : C.warningContainer}
+          />
+          <Chip
+            label={meterOk ? 'Meter in service' : 'Meter blurred'}
+            icon={meterOk ? Check : TriangleAlert}
+            fg={meterOk ? C.success : C.warning}
+            bg={meterOk ? C.successContainer : C.warningContainer}
+          />
+        </View>
+
+        {/* previous reading and Read meter */}
+        <Card style={styles.readCard}>
+          <View style={styles.readTop}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.label}>Previous reading</Text>
+              <Text style={styles.prev}>
+                {account.previousReading != null ? formatCuM(account.previousReading) : '—'}
+                <Text style={styles.unit}> m³</Text>
+              </Text>
+            </View>
+            {thisMonth ? (
+              <Chip label={`Read for ${shortMonth(month)}`} icon={Check} fg={C.success} bg={C.successContainer} />
+            ) : (
+              <Chip label={`Not read for ${shortMonth(month)}`} icon={Clock} fg={C.warning} bg={C.warningContainer} />
+            )}
           </View>
-        )}
-        {readings.map((r) => {
-          const color = readingStatusColor(r);
-          return (
-            <TouchableOpacity
-              key={r.id}
-              style={styles.readingRow}
-              onPress={() => setSelectedReading(r)}
-              activeOpacity={0.7}
-            >
-              <StatusDot status={color} size={10} />
-              <View style={styles.readingInfo}>
-                <Text style={styles.readingMonth}>{monthLabel(r.month)}</Text>
-                <Text style={styles.readingMeta}>
-                  {r.presentReading != null ? `${r.presentReading} m³` : '—'}
-                  {r.consumption != null ? `  ·  Δ ${formatCuM(r.consumption)} m³` : ''}
-                  {r.amount != null ? `  ·  ${formatPeso(r.amount)}` : ''}
-                  {r.remark && r.remark !== 'No issue' ? `  ·  ${r.remark}` : ''}
-                </Text>
-              </View>
-              {/* Inline edit button */}
-              <TouchableOpacity
-                style={styles.editReadingBtn}
-                onPress={() => handleEditReading(r)}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          <Button
+            label={thisMonth ? 'Change this month' : 'Read meter'}
+            icon={Gauge}
+            height={56}
+            onPress={() => router.push(`/reading/${id}${thisMonth ? `?month=${month}` : ''}`)}
+          />
+        </Card>
+
+        {waitingFields.length ? (
+          <View style={styles.notice}>
+            <Clock size={20} color={C.warning} />
+            <Text style={styles.noticeText}>
+              Changed here, not on the website yet: {waitingFields.map((f) => FIELD_LABEL[f]).join(', ')}. It is sent on
+              the next Sync and the website applies it.
+            </Text>
+          </View>
+        ) : null}
+
+        {account.deleteRequestedAt ? (
+          <View style={styles.notice}>
+            <Hourglass size={20} color={C.warning} />
+            <Text style={styles.noticeText}>Delete waiting for the office.</Text>
+            <Button label="Cancel delete" kind="text" icon={Undo2} onPress={handleCancelDelete} />
+          </View>
+        ) : null}
+
+        {/* balance and last payment */}
+        <View style={styles.grid}>
+          <View style={styles.tile}>
+            <Text style={styles.label}>Balance</Text>
+            <Text style={styles.tileValue}>
+              {account.remainingBalance != null ? formatPeso(account.remainingBalance) : '—'}
+            </Text>
+          </View>
+          <View style={styles.tile}>
+            <Text style={styles.label}>Last payment</Text>
+            <Text style={styles.tileValue}>
+              {account.yearLastPayment ? `${account.monthLastPayment ?? ''} ${account.yearLastPayment}`.trim() : '—'}
+            </Text>
+          </View>
+        </View>
+
+        {account.remarks ? (
+          <View style={styles.tile}>
+            <Text style={styles.label}>Remarks</Text>
+            <Text style={styles.remarks}>{account.remarks}</Text>
+          </View>
+        ) : null}
+
+        {/* readings */}
+        <SectionHeader title="Readings" note={readings.length ? `${readings.length}` : undefined} />
+        <View style={styles.listCard}>
+          {readings.length === 0 && <Text style={styles.empty}>No readings recorded yet.</Text>}
+          {readings.map((r, i) => {
+            const bill = billingStatus(account.type, r.consumption, r.presentReading, r.remark);
+            const issue = r.presentReading === null || (r.remark && r.remark !== 'No issue');
+            const line =
+              r.presentReading != null
+                ? `${r.previousReading != null ? `${formatCuM(r.previousReading)} to ` : ''}${formatCuM(r.presentReading)}${
+                    r.consumption != null ? ` · ${formatCuM(r.consumption)} m³` : ''
+                  }`
+                : r.remark ?? 'No reading';
+            return (
+              <Pressable
+                key={r.id}
+                onPress={() => setSelectedReading(r)}
+                accessibilityRole="button"
+                accessibilityHint="Opens the reading"
+                style={({ pressed }) => [
+                  styles.readingRow,
+                  i > 0 ? styles.readingDivider : null,
+                  pressed ? { backgroundColor: C.surfaceContainer } : null,
+                ]}
               >
-                <Text style={styles.editReadingBtnText}>Edit ›</Text>
-              </TouchableOpacity>
-            </TouchableOpacity>
-          );
-        })}
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={styles.readingMonth}>{monthLabel(r.month)}</Text>
+                  <Text style={styles.readingMeta} numberOfLines={1}>
+                    {line}
+                  </Text>
+                </View>
+                <View style={styles.readingRight}>
+                  <Text style={styles.readingAmount}>
+                    {r.amount != null ? formatPeso(r.amount) : bill.kind === 'check' ? 'Check' : '—'}
+                  </Text>
+                  {issue ? (
+                    <View style={styles.inline}>
+                      <TriangleAlert size={14} color={C.warning} />
+                      <Text style={[styles.readingTag, { color: C.warning }]}>{r.remark ?? 'No reading'}</Text>
+                    </View>
+                  ) : null}
+                </View>
+                <ChevronRight size={20} color={C.onSurfaceVariant} />
+              </Pressable>
+            );
+          })}
+        </View>
       </ScrollView>
 
-      {/* Add Reading FAB — always visible, month picker inside reading form */}
-      <View style={styles.fabWrap}>
-        <TouchableOpacity
-          style={styles.fab}
-          onPress={handleAddReading}
-          activeOpacity={0.85}
-        >
-          <Text style={styles.fabText}>+ Add Reading</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Reading detail modal (view + delete only) */}
+      {/* Reading sheet: details, receipt, change, delete */}
       {selectedReading && (
         <Modal visible transparent animationType="slide" onRequestClose={() => setSelectedReading(null)}>
-          <Pressable style={styles.overlay} onPress={() => setSelectedReading(null)} />
+          <Pressable style={styles.overlay} onPress={() => setSelectedReading(null)} accessibilityLabel="Close" />
           <View style={styles.sheet}>
             <View style={styles.sheetHandle} />
             <Text style={styles.sheetTitle}>{monthLabel(selectedReading.month)}</Text>
-            <View style={styles.readingDetail}>
-              <DetailItem label="Previous" value={selectedReading.previousReading != null ? `${selectedReading.previousReading} m³` : '—'} />
-              <DetailItem label="Present" value={selectedReading.presentReading != null ? `${selectedReading.presentReading} m³` : '—'} />
-              <DetailItem
-                label="Consumption"
-                value={selectedReading.consumption != null ? `${selectedReading.consumption} m³` : '—'}
-              />
+            <View style={styles.details}>
+              <DetailItem label="Previous" value={selectedReading.previousReading != null ? `${formatCuM(selectedReading.previousReading)} m³` : '—'} />
+              <DetailItem label="Present" value={selectedReading.presentReading != null ? `${formatCuM(selectedReading.presentReading)} m³` : '—'} />
+              <DetailItem label="Used" value={selectedReading.consumption != null ? `${formatCuM(selectedReading.consumption)} m³` : '—'} />
               {selectedReading.remark && <DetailItem label="Remark" value={selectedReading.remark} />}
               {(() => {
                 const bill = billingStatus(account.type, selectedReading.consumption, selectedReading.presentReading, selectedReading.remark);
@@ -326,7 +372,7 @@ export default function AccountDetailScreen() {
                   <DetailItem
                     label="Amount"
                     value={bill.kind === 'amount' && bill.flat ? `${formatPeso(shown)} (flat rate)` : formatPeso(shown)}
-                    highlight
+                    strong
                   />
                 ) : null;
               })()}
@@ -337,94 +383,73 @@ export default function AccountDetailScreen() {
               )}
             </View>
             {billingStatus(account.type, selectedReading.consumption, selectedReading.presentReading, selectedReading.remark).kind === 'amount' && (
-              <TouchableOpacity
-                style={styles.receiptBtn}
+              <Button
+                label="Make receipt"
+                icon={ReceiptText}
                 onPress={() => {
                   const rid = selectedReading.id;
                   setSelectedReading(null);
                   router.push(`/receipt/${rid}`);
                 }}
-              >
-                <Text style={styles.receiptBtnText}>🧾  Generate Receipt</Text>
-              </TouchableOpacity>
+              />
             )}
-            <TouchableOpacity style={styles.deleteReadingBtn} onPress={() => handleDeleteReading(selectedReading)}>
-              <Text style={styles.deleteReadingBtnText}>🗑 Delete Reading</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.closeBtn} onPress={() => setSelectedReading(null)}>
-              <Text style={styles.closeBtnText}>Close</Text>
-            </TouchableOpacity>
+            <Button label="Change reading" kind="tonal" icon={Pencil} onPress={() => handleEditReading(selectedReading)} />
+            <Button label="Delete reading" kind="text" icon={Trash2} onPress={() => handleDeleteReading(selectedReading)} />
           </View>
         </Modal>
       )}
 
-      {/* Edit account modal */}
+      {/* Edit details sheet */}
       <Modal visible={showEdit} transparent animationType="slide" onRequestClose={() => setShowEdit(false)}>
-        <Pressable style={styles.overlay} onPress={() => setShowEdit(false)} />
-        <ScrollView style={styles.editSheet} contentContainerStyle={styles.editSheetContent}>
+        <Pressable style={styles.overlay} onPress={() => setShowEdit(false)} accessibilityLabel="Close" />
+        <ScrollView style={styles.editSheet} contentContainerStyle={styles.editContent} keyboardShouldPersistTaps="handled">
           <View style={styles.sheetHandle} />
-          <Text style={styles.sheetTitle}>Edit Account</Text>
+          <Text style={styles.sheetTitle}>Edit details</Text>
 
-          <Text style={styles.fieldLabel}>Subscriber Name</Text>
+          <Text style={styles.fieldLabel}>Subscriber name</Text>
           <TextInput
-            style={styles.textInput}
+            style={styles.input}
             value={editName}
             onChangeText={setEditName}
             placeholder="Subscriber name"
-            placeholderTextColor={Colors.textMuted}
+            placeholderTextColor={C.muted}
           />
 
-          <Text style={styles.fieldLabel}>Line Status</Text>
-          <View style={styles.optionRow}>
+          <Text style={styles.fieldLabel}>Line status</Text>
+          <View style={styles.chips}>
             {LINE_STATUSES.map((s) => (
-              <TouchableOpacity
-                key={s}
-                style={[styles.optionChip, editLine === s && styles.optionChipActive]}
-                onPress={() => setEditLine(s)}
-              >
-                <Text style={[styles.optionChipText, editLine === s && styles.optionChipTextActive]}>{s}</Text>
-              </TouchableOpacity>
+              <Chip key={s} label={s} selected={editLine === s} icon={editLine === s ? Check : undefined} onPress={() => setEditLine(s)} />
             ))}
           </View>
 
-          <Text style={styles.fieldLabel}>Meter Status</Text>
-          <View style={styles.optionRow}>
+          <Text style={styles.fieldLabel}>Meter status</Text>
+          <View style={styles.chips}>
             {METER_STATUSES.map((s) => (
-              <TouchableOpacity
-                key={s}
-                style={[styles.optionChip, editMeter === s && styles.optionChipActive]}
-                onPress={() => setEditMeter(s)}
-              >
-                <Text style={[styles.optionChipText, editMeter === s && styles.optionChipTextActive]}>{s}</Text>
-              </TouchableOpacity>
+              <Chip key={s} label={s} selected={editMeter === s} icon={editMeter === s ? Check : undefined} onPress={() => setEditMeter(s)} />
             ))}
           </View>
 
-          <Text style={styles.fieldLabel}>Opening Reading (m³) — used only when there is no earlier reading</Text>
+          <Text style={styles.fieldLabel}>Opening reading (m³), used only when there is no earlier reading</Text>
           <TextInput
-            style={styles.textInput}
+            style={styles.input}
             value={editPrevReading}
             onChangeText={setEditPrevReading}
             placeholder="e.g. 123.5"
-            placeholderTextColor={Colors.textMuted}
+            placeholderTextColor={C.muted}
             keyboardType="numeric"
           />
 
           <Text style={styles.fieldLabel}>Remarks</Text>
           <TextInput
-            style={styles.textInput}
+            style={styles.input}
             value={editRemarks}
             onChangeText={setEditRemarks}
             placeholder="Optional"
-            placeholderTextColor={Colors.textMuted}
+            placeholderTextColor={C.muted}
           />
 
-          <TouchableOpacity style={styles.saveBtn} onPress={saveEdit}>
-            <Text style={styles.saveBtnText}>Save Changes</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.cancelBtn} onPress={() => setShowEdit(false)}>
-            <Text style={styles.cancelBtnText}>Cancel</Text>
-          </TouchableOpacity>
+          <Button label="Save changes" icon={Check} height={56} onPress={saveEdit} style={{ marginTop: Spacing.sm }} />
+          <Button label="Cancel" kind="text" onPress={() => setShowEdit(false)} />
         </ScrollView>
       </Modal>
     </View>
@@ -439,165 +464,117 @@ const FIELD_LABEL: Record<EditField, string> = {
   opening: 'opening reading',
 };
 
-function InfoRow({ label, value, valueColor }: { label: string; value: string; valueColor?: string }) {
-  return (
-    <View style={styles.infoRow}>
-      <Text style={styles.infoLabel}>{label}</Text>
-      <Text style={[styles.infoValue, valueColor ? { color: valueColor } : {}]}>{value}</Text>
-    </View>
-  );
-}
-
-function DetailItem({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
+function DetailItem({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  const styles = useStyles();
   return (
     <View style={styles.detailRow}>
       <Text style={styles.detailLabel}>{label}</Text>
-      <Text style={[styles.detailValue, highlight && { color: Colors.red }]}>{value}</Text>
+      <Text style={[styles.detailValue, strong ? styles.detailStrong : null]}>{value}</Text>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  content: { padding: Spacing.md, gap: Spacing.md, paddingBottom: 100 },
-  card: {
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.lg,
-    padding: Spacing.md,
+const useStyles = makeStyles((C) => ({
+  container: { flex: 1, backgroundColor: C.background },
+  content: { padding: Spacing.md, paddingTop: 0, gap: Spacing.md, paddingBottom: Spacing.xl },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
+  readCard: { padding: 20, gap: Spacing.md },
+  readTop: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm },
+  label: { fontSize: 14, color: C.onSurfaceVariant },
+  prev: { fontSize: 36, lineHeight: 44, color: C.onSurface, fontVariant: ['tabular-nums'] },
+  unit: { fontSize: 16, color: C.onSurfaceVariant },
+  notice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
     gap: Spacing.sm,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  subscriberName: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.textPrimary, flex: 1 },
-  editAccountBtn: {
-    backgroundColor: Colors.surfaceAlt,
+    padding: 12,
     borderRadius: Radius.md,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 4,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    backgroundColor: C.warningContainer,
+    borderWidth: C.line,
+    borderColor: C.onSurface,
   },
-  editAccountBtnText: { fontSize: FontSize.sm, color: Colors.primary, fontWeight: '600' },
-  infoGrid: { gap: Spacing.xs },
-  infoRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 2 },
-  infoLabel: { fontSize: FontSize.sm, color: Colors.textSecondary },
-  infoValue: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.textPrimary },
-  deleteAccountBtn: { marginTop: Spacing.sm, paddingVertical: Spacing.sm, alignItems: 'center' },
-  deleteAccountBtnText: { color: Colors.red, fontWeight: '600', fontSize: FontSize.sm },
-  deleteWaiting: { marginTop: Spacing.sm, alignItems: 'center' },
-  editWaiting: {
-    marginTop: Spacing.sm,
-    padding: Spacing.sm,
+  noticeText: { flex: 1, minWidth: 180, fontSize: 14, color: C.onSurface, lineHeight: 20 },
+  grid: { flexDirection: 'row', gap: 12 },
+  tile: {
+    flex: 1,
+    padding: Spacing.md,
     borderRadius: Radius.md,
-    backgroundColor: Colors.orangeLight,
+    backgroundColor: C.surfaceContainerLow,
+    borderWidth: C.line,
+    borderColor: C.onSurface,
+    gap: 4,
   },
-  editWaitingText: { color: Colors.textPrimary, fontSize: FontSize.sm, lineHeight: 19 },
-  deleteWaitingText: { color: Colors.orange, fontWeight: '700', fontSize: FontSize.sm },
-  cancelDeleteBtnText: { color: Colors.primary, fontWeight: '600', fontSize: FontSize.sm },
-  sectionTitle: { fontSize: FontSize.lg, fontWeight: '700', color: Colors.textPrimary },
-  emptyReadings: { padding: Spacing.lg, alignItems: 'center' },
-  emptyText: { fontSize: FontSize.md, color: Colors.textMuted },
+  tileValue: { fontSize: 22, color: C.onSurface, fontVariant: ['tabular-nums'] },
+  remarks: { fontSize: 16, color: C.onSurface },
+  listCard: {
+    borderRadius: Radius.lg,
+    backgroundColor: C.surfaceContainerLow,
+    overflow: 'hidden',
+    borderWidth: C.line,
+    borderColor: C.onSurface,
+  },
+  empty: { padding: Spacing.lg, fontSize: 15, color: C.onSurfaceVariant, textAlign: 'center' },
   readingRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.md,
-    padding: Spacing.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    minHeight: 64,
+    paddingVertical: Spacing.sm,
+    paddingLeft: Spacing.md,
+    paddingRight: Spacing.sm,
   },
-  readingInfo: { flex: 1, gap: 2 },
-  readingMonth: { fontSize: FontSize.md, fontWeight: '600', color: Colors.textPrimary },
-  readingMeta: { fontSize: FontSize.sm, color: Colors.textSecondary },
-  editReadingBtn: {
-    backgroundColor: Colors.surfaceAlt,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 4,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  editReadingBtnText: { fontSize: FontSize.sm, color: Colors.primary, fontWeight: '700' },
-  fabWrap: {
-    position: 'absolute',
-    bottom: 0, left: 0, right: 0,
-    padding: Spacing.md,
-    backgroundColor: Colors.surface,
-    borderTopWidth: 1,
-    borderTopColor: Colors.border,
-  },
-  fab: {
-    backgroundColor: Colors.primary,
-    borderRadius: Radius.lg,
-    paddingVertical: Spacing.md,
-    alignItems: 'center',
-  },
-  fabText: { color: '#fff', fontWeight: '800', fontSize: FontSize.md },
+  readingDivider: { borderTopWidth: C.sun ? 1 : 1, borderTopColor: C.sun ? C.onSurface : C.outlineVariant },
+  readingMonth: { fontSize: 16, color: C.onSurface },
+  readingMeta: { fontSize: 14, color: C.onSurfaceVariant, fontVariant: ['tabular-nums'] },
+  readingRight: { alignItems: 'flex-end', gap: 2 },
+  readingAmount: { fontSize: 16, fontWeight: '500', color: C.onSurface, fontVariant: ['tabular-nums'] },
+  inline: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  readingTag: { fontSize: 13 },
+
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
   sheet: {
-    backgroundColor: Colors.surface,
-    borderTopLeftRadius: Radius.lg,
-    borderTopRightRadius: Radius.lg,
+    backgroundColor: C.surfaceContainerLow,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     padding: Spacing.md,
+    paddingBottom: Spacing.lg,
     gap: Spacing.sm,
+    borderWidth: C.line,
+    borderColor: C.onSurface,
   },
   editSheet: {
-    backgroundColor: Colors.surface,
-    borderTopLeftRadius: Radius.lg,
-    borderTopRightRadius: Radius.lg,
-    maxHeight: '85%',
+    maxHeight: '88%',
+    backgroundColor: C.surfaceContainerLow,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    borderWidth: C.line,
+    borderColor: C.onSurface,
   },
-  editSheetContent: { padding: Spacing.md, gap: Spacing.sm, paddingBottom: Spacing.xxl },
+  editContent: { padding: Spacing.md, paddingBottom: Spacing.xl, gap: Spacing.sm },
   sheetHandle: {
-    width: 40, height: 4,
-    backgroundColor: Colors.border,
+    width: 32,
+    height: 4,
+    backgroundColor: C.outline,
     borderRadius: Radius.full,
     alignSelf: 'center',
     marginBottom: Spacing.sm,
   },
-  sheetTitle: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.textPrimary, marginBottom: Spacing.sm },
-  readingDetail: { gap: 8, marginVertical: Spacing.sm },
-  detailRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  detailLabel: { fontSize: FontSize.sm, color: Colors.textSecondary },
-  detailValue: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.textPrimary },
-  receiptBtn: { backgroundColor: Colors.primary, borderRadius: Radius.md, paddingVertical: Spacing.md, alignItems: 'center', marginTop: Spacing.sm },
-  receiptBtnText: { color: '#fff', fontWeight: '700', fontSize: FontSize.md },
-  deleteReadingBtn: { paddingVertical: Spacing.sm, alignItems: 'center' },
-  deleteReadingBtnText: { color: Colors.red, fontWeight: '600' },
-  closeBtn: { paddingVertical: Spacing.sm, alignItems: 'center' },
-  closeBtnText: { color: Colors.textMuted, fontWeight: '600' },
-  fieldLabel: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.textSecondary, textTransform: 'uppercase' },
-  textInput: {
-    backgroundColor: Colors.background,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    fontSize: FontSize.md,
-    color: Colors.textPrimary,
+  sheetTitle: { fontSize: 22, color: C.onSurface, marginBottom: Spacing.xs },
+  details: { gap: 2, marginBottom: Spacing.sm },
+  detailRow: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.md, minHeight: 32, alignItems: 'center' },
+  detailLabel: { fontSize: 15, color: C.onSurfaceVariant },
+  detailValue: { flexShrink: 1, fontSize: 15, color: C.onSurface, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  detailStrong: { fontSize: 18, fontWeight: '700' },
+  fieldLabel: { fontSize: 14, fontWeight: '500', color: C.onSurfaceVariant, marginTop: Spacing.sm },
+  input: {
+    minHeight: TOUCH,
+    borderRadius: Radius.sm,
+    borderWidth: C.sun ? 2 : 1,
+    borderColor: C.outline,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 16,
+    color: C.onSurface,
   },
-  optionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
-  optionChip: {
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm - 2,
-    borderRadius: Radius.full,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
-  },
-  optionChipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  optionChipText: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.textSecondary },
-  optionChipTextActive: { color: '#fff' },
-  saveBtn: {
-    backgroundColor: Colors.primary,
-    borderRadius: Radius.lg,
-    paddingVertical: Spacing.md,
-    alignItems: 'center',
-    marginTop: Spacing.sm,
-  },
-  saveBtnText: { color: '#fff', fontWeight: '800', fontSize: FontSize.md },
-  cancelBtn: { paddingVertical: Spacing.sm, alignItems: 'center' },
-  cancelBtnText: { color: Colors.textMuted, fontWeight: '600' },
-});
+}));

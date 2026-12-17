@@ -7,8 +7,10 @@ import { getAccount, getReading } from '../../db/queries';
 import { logActivity } from '../../db/activity';
 import { billingStatus } from '../../lib/billing';
 import Receipt, { ReceiptData } from '../../components/Receipt';
+import { Button } from '../../components/ui';
+import { Share2 } from 'lucide-react-native';
 import { Account, Reading } from '../../types';
-import { Colors, Spacing, FontSize, Radius } from '../../constants/theme';
+import { Spacing, FontSize, Radius, useTheme, makeStyles } from '../../constants/theme';
 
 function monthLabel(m: string): string {
   const [y, mo] = m.split('-');
@@ -22,6 +24,8 @@ function longDate(iso: string | null): string {
 }
 
 export default function ReceiptScreen() {
+  const C = useTheme();
+  const styles = useStyles();
   const { id } = useLocalSearchParams<{ id: string }>(); // reading id
   const router = useRouter();
   const shotRef = useRef<View>(null);
@@ -110,36 +114,27 @@ export default function ReceiptScreen() {
         <Receipt data={data} />
       </View>
 
-      <TouchableOpacity
-        style={[styles.primaryBtn, busy && { opacity: 0.6 }]}
-        onPress={handleShare}
-        disabled={busy}
-        activeOpacity={0.85}
-      >
-        {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>📤  Share receipt image</Text>}
-      </TouchableOpacity>
-      <TouchableOpacity style={styles.secondaryBtn} onPress={() => router.back()}>
-        <Text style={styles.secondaryText}>Close</Text>
-      </TouchableOpacity>
+      <Button label={busy ? 'Making the image…' : 'Share receipt image'} icon={Share2} height={56} onPress={handleShare} busy={busy} />
+      <Button label="Close" kind="text" onPress={() => router.back()} />
     </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.background },
+const useStyles = makeStyles((C) => ({
+  container: { flex: 1, backgroundColor: C.background },
   content: { padding: Spacing.md, alignItems: 'center', gap: Spacing.md },
   shadow: { elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.lg, gap: Spacing.md },
-  messageTitle: { fontSize: FontSize.lg, fontWeight: '700', color: Colors.textPrimary, textAlign: 'center' },
-  message: { fontSize: FontSize.md, color: Colors.textSecondary, textAlign: 'center', lineHeight: 22 },
+  messageTitle: { fontSize: FontSize.lg, fontWeight: '700', color: C.textPrimary, textAlign: 'center' },
+  message: { fontSize: FontSize.md, color: C.textSecondary, textAlign: 'center', lineHeight: 22 },
   primaryBtn: {
     alignSelf: 'stretch',
-    backgroundColor: Colors.primary,
+    backgroundColor: C.primary,
     borderRadius: Radius.md,
     paddingVertical: Spacing.md,
     alignItems: 'center',
   },
-  primaryText: { color: '#fff', fontWeight: '700', fontSize: FontSize.md },
+  primaryText: { color: C.onPrimary, fontWeight: '700', fontSize: FontSize.md },
   secondaryBtn: { paddingVertical: Spacing.sm, paddingHorizontal: Spacing.lg, alignItems: 'center' },
-  secondaryText: { color: Colors.textSecondary, fontWeight: '600', fontSize: FontSize.md },
-});
+  secondaryText: { color: C.textSecondary, fontWeight: '600', fontSize: FontSize.md },
+}));

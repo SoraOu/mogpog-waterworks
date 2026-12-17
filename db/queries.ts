@@ -184,6 +184,7 @@ function mapAccount(r: AccountRow): Account {
     webId: r.web_id,
     deleteRequestedAt: r.delete_requested_at,
     currentMonthStatus: deriveStatus(r.remark, !!r.has_reading, r.consumption),
+    currentMonthRemark: r.has_reading ? ((r.remark as Account['currentMonthRemark']) ?? null) : null,
   };
 }
 

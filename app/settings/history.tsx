@@ -6,7 +6,7 @@ import { View, Text, FlatList, TouchableOpacity, StyleSheet } from 'react-native
 import { useFocusEffect } from 'expo-router';
 import { getHistory, LogRow } from '../../db/activity';
 import { useCurrentUser } from '../../lib/auth';
-import { Colors, Spacing, FontSize, Radius } from '../../constants/theme';
+import { Spacing, FontSize, Radius, useTheme, makeStyles } from '../../constants/theme';
 
 const FILTERS: { label: string; areas: string[] | null }[] = [
   { label: 'All', areas: null },
@@ -71,7 +71,7 @@ function summary(r: LogRow): string | null {
     case 'account.edit': {
       const c = (d.changes ?? {}) as Record<string, { from?: unknown; to?: unknown }>;
       return Object.entries(c)
-        .map(([k, x]) => `${FIELD[k] ?? k}: ${v(x?.from)} → ${v(x?.to)}`)
+        .map(([k, x]) => `${FIELD[k] ?? k}: ${v(x?.from)} to ${v(x?.to)}`)
         .join(' · ');
     }
     case 'sync.ok':
@@ -83,13 +83,15 @@ function summary(r: LogRow): string | null {
     case 'export.run':
       return `${v(d.barangay)} · ${v(d.year)}`;
     case 'settings.change':
-      return `Reader name: ${v(d.from)} → ${v(d.to)}`;
+      return d.field === 'sunlight_mode' ? `Sunlight mode ${d.to ? 'on' : 'off'}` : `Reader name: ${v(d.from)} to ${v(d.to)}`;
     default:
       return null;
   }
 }
 
 export default function HistoryScreen() {
+  const C = useTheme();
+  const styles = useStyles();
   const user = useCurrentUser();
   const [filter, setFilter] = useState(0);
   const [rows, setRows] = useState<LogRow[]>([]);
@@ -144,8 +146,8 @@ export default function HistoryScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.background },
+const useStyles = makeStyles((C) => ({
+  container: { flex: 1, backgroundColor: C.background },
   filters: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -159,26 +161,26 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     borderRadius: Radius.full,
     borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
+    borderColor: C.border,
+    backgroundColor: C.surface,
   },
-  chipOn: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  chipText: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.textPrimary },
-  chipTextOn: { color: '#fff' },
+  chipOn: { backgroundColor: C.primary, borderColor: C.primary },
+  chipText: { fontSize: FontSize.sm, fontWeight: '600', color: C.textPrimary },
+  chipTextOn: { color: C.onPrimary },
   list: { padding: Spacing.md, paddingTop: 0, gap: Spacing.sm },
   row: {
-    backgroundColor: Colors.surface,
+    backgroundColor: C.surface,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: C.border,
     padding: Spacing.md,
     gap: 4,
   },
   rowTop: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.sm },
-  action: { fontSize: FontSize.md, fontWeight: '700', color: Colors.textPrimary, flexShrink: 1 },
-  time: { fontSize: FontSize.sm, color: Colors.textSecondary },
-  name: { fontSize: FontSize.sm, color: Colors.textPrimary },
-  detail: { fontSize: FontSize.sm, color: Colors.textSecondary },
-  unsent: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.primary },
-  empty: { textAlign: 'center', color: Colors.textSecondary, padding: Spacing.lg },
-});
+  action: { fontSize: FontSize.md, fontWeight: '700', color: C.textPrimary, flexShrink: 1 },
+  time: { fontSize: FontSize.sm, color: C.textSecondary },
+  name: { fontSize: FontSize.sm, color: C.textPrimary },
+  detail: { fontSize: FontSize.sm, color: C.textSecondary },
+  unsent: { fontSize: FontSize.xs, fontWeight: '700', color: C.primary },
+  empty: { textAlign: 'center', color: C.textSecondary, padding: Spacing.lg },
+}));

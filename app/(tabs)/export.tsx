@@ -10,6 +10,8 @@ import {
   Modal,
   Pressable,
 } from 'react-native';
+import { Check, ChevronDown, ChevronRight, Lock, TriangleAlert, Upload } from 'lucide-react-native';
+import { Button } from '../../components/ui';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { useFocusEffect } from 'expo-router';
@@ -26,7 +28,7 @@ import { bytesToBase64 } from '../../excel/base64';
 import { encryptForAdmin, adminKeyFingerprint, AdminKeyError } from '../../lib/exportCrypto';
 import { purgeOldExports } from '../../lib/exportCleanup';
 import { ADMIN_PUBLIC_KEY } from '../../constants/adminKey';
-import { Colors, Spacing, FontSize, Radius } from '../../constants/theme';
+import { Spacing, FontSize, Radius, useTheme, makeStyles } from '../../constants/theme';
 
 type BarangayMeta = { id: number; name: string };
 
@@ -47,6 +49,8 @@ function yearOptions(): number[] {
 }
 
 export default function ExportScreen() {
+  const C = useTheme();
+  const styles = useStyles();
   const [barangays, setBarangays] = useState<BarangayMeta[]>([]);
   const [progress, setProgress] = useState({ total: 0, done: 0 });
   const [loading, setLoading] = useState<string | null>(null);
@@ -115,25 +119,32 @@ export default function ExportScreen() {
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       {/* Year picker */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>Export Year</Text>
+        <Text style={styles.cardTitle}>Export year</Text>
         <Text style={styles.hint}>
           The file is the official WATER READING SYSTEM workbook: all 12 months of the year, with the
           workbook's own formulas for CU.M USED and AMOUNT.
         </Text>
-        <Text style={styles.hint}>
-          {KEY_FINGERPRINT
-            ? `🔒 Encrypted for the admin (key ${KEY_FINGERPRINT}). Only the admin can open the file.`
-            : '⚠️ Admin key not set: export is disabled until the app is built with the admin key.'}
-        </Text>
+        <View style={styles.keyRow}>
+          {KEY_FINGERPRINT ? (
+            <Lock size={18} color={C.onSurfaceVariant} />
+          ) : (
+            <TriangleAlert size={18} color={C.warning} />
+          )}
+          <Text style={[styles.hint, { flex: 1 }]}>
+            {KEY_FINGERPRINT
+              ? `Encrypted for the admin (key ${KEY_FINGERPRINT}). Only the admin can open the file.`
+              : 'Admin key not set: export is disabled until the app is built with the admin key.'}
+          </Text>
+        </View>
         <TouchableOpacity style={styles.monthBtn} onPress={() => setShowYearPicker(true)}>
           <Text style={styles.monthBtnText}>{selectedYear}</Text>
-          <Text style={styles.monthBtnChevron}>▾</Text>
+          <ChevronDown size={20} color={C.onSurfaceVariant} />
         </TouchableOpacity>
       </View>
 
       {/* Overall progress (current month) */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>Progress – {monthLabel(month)}</Text>
+        <Text style={styles.cardTitle}>Progress, {monthLabel(month)}</Text>
         <View style={styles.progressRow}>
           <Text style={styles.progressLabel}>{progress.done} / {progress.total} accounts read</Text>
           <Text style={styles.pct}>{pct}%</Text>
@@ -144,21 +155,18 @@ export default function ExportScreen() {
       </View>
 
       {/* Export all */}
-      <TouchableOpacity
-        style={[styles.exportAllBtn, loading === 'all' && styles.btnDisabled]}
+      <Button
+        label={loading === 'all' ? 'Exporting…' : 'Export all barangays (1 file)'}
+        icon={Upload}
+        height={56}
         onPress={() => doExport('all')}
-        disabled={!!loading || barangays.length === 0}
-        activeOpacity={0.8}
-      >
-        {loading === 'all'
-          ? <ActivityIndicator color="#fff" />
-          : <Text style={styles.exportAllText}>📤  Export All Barangays (1 file)</Text>
-        }
-      </TouchableOpacity>
+        disabled={barangays.length === 0}
+        busy={!!loading}
+      />
 
       {/* Per-barangay */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>Export by Barangay</Text>
+        <Text style={styles.cardTitle}>Export by barangay</Text>
         {barangays.length === 0 && (
           <Text style={styles.emptyHint}>No barangays imported yet.</Text>
         )}
@@ -172,8 +180,13 @@ export default function ExportScreen() {
           >
             <Text style={styles.barangayName}>{b.name}</Text>
             {loading === b.name
-              ? <ActivityIndicator size="small" color={Colors.primary} />
-              : <Text style={styles.exportChip}>Export ›</Text>
+              ? <ActivityIndicator size="small" color={C.primary} />
+              : (
+                <View style={styles.exportChipRow}>
+                  <Text style={styles.exportChip}>Export</Text>
+                  <ChevronRight size={18} color={C.primary} />
+                </View>
+              )
             }
           </TouchableOpacity>
         ))}
@@ -189,7 +202,7 @@ export default function ExportScreen() {
         <Pressable style={styles.overlay} onPress={() => setShowYearPicker(false)} />
         <View style={styles.sheet}>
           <View style={styles.sheetHandle} />
-          <Text style={styles.sheetTitle}>Select Year</Text>
+          <Text style={styles.sheetTitle}>Year</Text>
           <ScrollView>
             {years.map((y) => (
               <TouchableOpacity
@@ -200,7 +213,7 @@ export default function ExportScreen() {
                 <Text style={[styles.monthOptionText, y === selectedYear && styles.monthOptionTextActive]}>
                   {y}
                 </Text>
-                {y === selectedYear && <Text style={styles.checkmark}>✓</Text>}
+                {y === selectedYear && <Check size={20} color={C.onPrimaryContainer} />}
               </TouchableOpacity>
             ))}
           </ScrollView>
@@ -210,58 +223,60 @@ export default function ExportScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.background },
+const useStyles = makeStyles((C) => ({
+  keyRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  exportChipRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  container: { flex: 1, backgroundColor: C.background },
   content: { padding: Spacing.md, gap: Spacing.md },
   card: {
-    backgroundColor: Colors.surface,
+    backgroundColor: C.surface,
     borderRadius: Radius.lg,
     padding: Spacing.md,
     gap: Spacing.sm,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: C.border,
   },
-  cardTitle: { fontSize: FontSize.lg, fontWeight: '700', color: Colors.textPrimary },
-  hint: { fontSize: FontSize.sm, color: Colors.textSecondary, lineHeight: 20 },
+  cardTitle: { fontSize: FontSize.lg, fontWeight: '700', color: C.textPrimary },
+  hint: { fontSize: FontSize.sm, color: C.textSecondary, lineHeight: 20 },
   monthBtn: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: Colors.background,
+    backgroundColor: C.background,
     borderRadius: Radius.md,
     padding: Spacing.md,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: C.border,
   },
-  monthBtnText: { fontSize: FontSize.md, fontWeight: '600', color: Colors.primary },
-  monthBtnChevron: { fontSize: FontSize.lg, color: Colors.textMuted },
+  monthBtnText: { fontSize: FontSize.md, fontWeight: '600', color: C.primary },
+  monthBtnChevron: { fontSize: FontSize.lg, color: C.textMuted },
   progressRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  progressLabel: { fontSize: FontSize.sm, color: Colors.textSecondary },
-  pct: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.primary },
-  track: { height: 8, backgroundColor: Colors.border, borderRadius: Radius.full, overflow: 'hidden' },
-  fill: { height: 8, backgroundColor: Colors.green, borderRadius: Radius.full },
+  progressLabel: { fontSize: FontSize.sm, color: C.textSecondary },
+  pct: { fontSize: FontSize.lg, fontWeight: '800', color: C.primary },
+  track: { height: 8, backgroundColor: C.border, borderRadius: Radius.full, overflow: 'hidden' },
+  fill: { height: 8, backgroundColor: C.green, borderRadius: Radius.full },
   exportAllBtn: {
-    backgroundColor: Colors.primary,
+    backgroundColor: C.primary,
     borderRadius: Radius.lg,
     paddingVertical: Spacing.md + 4,
     alignItems: 'center',
   },
-  exportAllText: { color: '#fff', fontWeight: '700', fontSize: FontSize.md },
+  exportAllText: { color: C.onPrimary, fontWeight: '700', fontSize: FontSize.md },
   btnDisabled: { opacity: 0.5 },
-  emptyHint: { fontSize: FontSize.sm, color: Colors.textMuted },
+  emptyHint: { fontSize: FontSize.sm, color: C.textMuted },
   barangayRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: Spacing.sm + 2,
     borderTopWidth: 1,
-    borderTopColor: Colors.border,
+    borderTopColor: C.border,
   },
-  barangayName: { fontSize: FontSize.md, color: Colors.textPrimary, fontWeight: '500' },
-  exportChip: { fontSize: FontSize.sm, color: Colors.primaryLight, fontWeight: '600' },
+  barangayName: { fontSize: FontSize.md, color: C.textPrimary, fontWeight: '500' },
+  exportChip: { fontSize: FontSize.sm, color: C.primaryLight, fontWeight: '600' },
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
   sheet: {
-    backgroundColor: Colors.surface,
+    backgroundColor: C.surface,
     borderTopLeftRadius: Radius.lg,
     borderTopRightRadius: Radius.lg,
     padding: Spacing.md,
@@ -271,22 +286,22 @@ const styles = StyleSheet.create({
   sheetHandle: {
     width: 40,
     height: 4,
-    backgroundColor: Colors.border,
+    backgroundColor: C.border,
     borderRadius: Radius.full,
     alignSelf: 'center',
     marginBottom: Spacing.sm,
   },
-  sheetTitle: { fontSize: FontSize.lg, fontWeight: '700', color: Colors.textPrimary, marginBottom: Spacing.sm },
+  sheetTitle: { fontSize: FontSize.lg, fontWeight: '700', color: C.textPrimary, marginBottom: Spacing.sm },
   monthOption: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingVertical: Spacing.md,
     borderTopWidth: 1,
-    borderTopColor: Colors.border,
+    borderTopColor: C.border,
   },
-  monthOptionActive: { backgroundColor: Colors.surfaceAlt },
-  monthOptionText: { fontSize: FontSize.md, color: Colors.textPrimary },
-  monthOptionTextActive: { fontWeight: '700', color: Colors.primary },
-  checkmark: { color: Colors.green, fontWeight: '700', fontSize: FontSize.md },
-});
+  monthOptionActive: { backgroundColor: C.surfaceAlt },
+  monthOptionText: { fontSize: FontSize.md, color: C.textPrimary },
+  monthOptionTextActive: { fontWeight: '700', color: C.primary },
+  checkmark: { color: C.green, fontWeight: '700', fontSize: FontSize.md },
+}));

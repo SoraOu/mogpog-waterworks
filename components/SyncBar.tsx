@@ -1,7 +1,11 @@
+// Sync status and the Sync button, shown inside the Home progress card
+// (on primaryContainer, so all text uses onPrimaryContainer; problems get an icon).
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, Alert } from 'react-native';
+import { RefreshCw, TriangleAlert, Hourglass } from 'lucide-react-native';
 import { useSyncState, syncNow, SyncResult } from '../lib/sync';
-import { Colors, Spacing, FontSize, Radius } from '../constants/theme';
+import { useTheme, makeStyles } from '../constants/theme';
+import { Button } from './ui';
 
 function timeAgo(iso: string | null): string {
   if (!iso) return 'never';
@@ -44,36 +48,29 @@ function resultMessage(r: SyncResult): string {
   return parts.join('\n\n');
 }
 
-/** Download / upload status with a Sync now button. */
+/** "12 not sent · Synced 8:42 AM" with the Sync button, plus any problem lines. */
 export default function SyncBar() {
+  const C = useTheme();
+  const styles = useStyles();
   const s = useSyncState();
 
-  let down: string;
-  let downColor: string = Colors.textSecondary;
-  if (s.downloadError) {
-    down = `Website: not updated (${s.downloadError})`;
-    downColor = Colors.orange;
-  } else {
-    down = `Website: updated ${timeAgo(s.lastDownloadAt)}`;
-    if (s.lastDownloadAt) downColor = Colors.green;
-  }
+  // main line
+  let main: string;
+  if (s.running) main = 'Syncing…';
+  else if (!s.serverConnected) main = s.unsent ? `${s.unsent} saved on this phone` : 'Sending not set up yet';
+  else if (s.unsent && s.notOnWebsite === s.unsent) main = `${s.unsent} not on the website yet`;
+  else if (s.unsent) main = `${s.unsent} not sent`;
+  else main = 'All sent';
 
-  let up: string;
-  let upColor: string = Colors.textSecondary;
-  if (!s.serverConnected) {
-    up = s.unsent ? `${s.unsent} change(s) saved on this phone · sending not set up yet` : 'Sending not set up yet';
-  } else if (s.lastError) {
-    up = `${s.unsent} not sent yet · will retry (${s.lastError})`;
-    upColor = Colors.orange;
-  } else if (s.unsent && s.notOnWebsite === s.unsent) {
-    up = `${s.unsent} not on the website yet · last sent ${timeAgo(s.lastSuccessAt)}`;
-    upColor = Colors.orange;
-  } else if (s.unsent) {
-    up = `${s.unsent} not sent yet · last sent ${timeAgo(s.lastSuccessAt)}`;
-    upColor = Colors.orange;
-  } else {
-    up = `All sent · last sent ${timeAgo(s.lastSuccessAt)}`;
-    upColor = Colors.green;
+  const sub = s.lastSuccessAt ? `Synced ${timeAgo(s.lastSuccessAt)}` : 'Not synced yet';
+
+  // problems and notes, each with an icon so they are not shown by color alone
+  const notes: { icon: typeof TriangleAlert; text: string }[] = [];
+  if (!s.running) {
+    if (s.downloadError) notes.push({ icon: TriangleAlert, text: `Website not updated: ${s.downloadError}` });
+    if (s.lastError) notes.push({ icon: TriangleAlert, text: `Will retry: ${s.lastError}` });
+    if (s.waitingDeletes > 0) notes.push({ icon: Hourglass, text: `${s.waitingDeletes} delete(s) waiting for the office` });
+    if (s.notice) notes.push({ icon: TriangleAlert, text: s.notice });
   }
 
   async function onPress() {
@@ -82,54 +79,32 @@ export default function SyncBar() {
   }
 
   return (
-    <View style={styles.bar}>
-      <View style={styles.lines}>
-        <Text style={[styles.text, { color: downColor }]} numberOfLines={2}>
-          {s.running ? 'Syncing…' : down}
-        </Text>
-        {!s.running && (
-          <Text style={[styles.text, { color: upColor }]} numberOfLines={2}>
-            {up}
-          </Text>
-        )}
-        {!s.running && s.waitingDeletes > 0 && (
-          <Text style={[styles.text, { color: Colors.orange }]} numberOfLines={1}>
-            {s.waitingDeletes} delete(s) waiting for the office
-          </Text>
-        )}
-        {!s.running && !!s.notice && (
-          <Text style={[styles.text, { color: Colors.textSecondary }]} numberOfLines={2}>
-            {s.notice}
-          </Text>
-        )}
+    <View style={styles.wrap}>
+      <View style={styles.row}>
+        <View style={styles.lines} accessibilityLiveRegion="polite">
+          <Text style={styles.main}>{main}</Text>
+          <Text style={styles.sub}>{sub}</Text>
+        </View>
+        <Button label={s.running ? 'Syncing' : 'Sync'} icon={RefreshCw} onPress={onPress} busy={s.running} />
       </View>
-      <TouchableOpacity style={styles.btn} onPress={onPress} disabled={s.running} activeOpacity={0.85}>
-        {s.running ? <ActivityIndicator size="small" color="#fff" /> : <Text style={styles.btnText}>Sync now</Text>}
-      </TouchableOpacity>
+      {notes.map((n, i) => (
+        <View key={i} style={styles.note}>
+          <n.icon size={16} color={C.onPrimaryContainer} />
+          <Text style={styles.noteText} numberOfLines={3}>
+            {n.text}
+          </Text>
+        </View>
+      ))}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  bar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    backgroundColor: Colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-  },
-  lines: { flex: 1, gap: 2 },
-  text: { fontSize: FontSize.sm, fontWeight: '600' },
-  btn: {
-    backgroundColor: Colors.primary,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm - 2,
-    minWidth: 92,
-    alignItems: 'center',
-  },
-  btnText: { color: '#fff', fontWeight: '700', fontSize: FontSize.sm },
-});
+const useStyles = makeStyles((C) => ({
+  wrap: { gap: 6, paddingTop: 4 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  lines: { flex: 1 },
+  main: { fontSize: 14, fontWeight: '500', color: C.onPrimaryContainer },
+  sub: { fontSize: 14, color: C.onPrimaryContainer },
+  note: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
+  noteText: { flex: 1, fontSize: 13, color: C.onPrimaryContainer },
+}));

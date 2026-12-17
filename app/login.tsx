@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { signIn } from '../lib/auth';
 import { syncNow } from '../lib/sync';
-import { Colors, Spacing, FontSize, Radius } from '../constants/theme';
+import { Spacing, FontSize, Radius, useTheme, makeStyles } from '../constants/theme';
 
 /**
  * Sign in with the admin website's account (same email and password as the
@@ -20,6 +20,8 @@ import { Colors, Spacing, FontSize, Radius } from '../constants/theme';
  * login stays on the phone until Log out (Settings).
  */
 export default function LoginScreen() {
+  const C = useTheme();
+  const styles = useStyles();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -55,7 +57,7 @@ export default function LoginScreen() {
             value={email}
             onChangeText={setEmail}
             placeholder="name@example.com"
-            placeholderTextColor={Colors.textMuted}
+            placeholderTextColor={C.textMuted}
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="email-address"
@@ -68,7 +70,7 @@ export default function LoginScreen() {
             value={password}
             onChangeText={setPassword}
             placeholder="Password"
-            placeholderTextColor={Colors.textMuted}
+            placeholderTextColor={C.textMuted}
             secureTextEntry
             textContentType="password"
             editable={!busy}
@@ -76,7 +78,7 @@ export default function LoginScreen() {
           />
           {error && <Text style={styles.error}>{error}</Text>}
           <TouchableOpacity style={[styles.btn, busy && styles.btnBusy]} onPress={onSignIn} disabled={busy} activeOpacity={0.85}>
-            {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>Sign in</Text>}
+            {busy ? <ActivityIndicator color={C.onPrimary} /> : <Text style={styles.btnText}>Sign in</Text>}
           </TouchableOpacity>
         </View>
 
@@ -89,26 +91,26 @@ export default function LoginScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.primary },
+const useStyles = makeStyles((C) => ({
+  container: { flex: 1, backgroundColor: C.primary },
   content: { flexGrow: 1, justifyContent: 'center', padding: Spacing.lg, gap: Spacing.md },
-  title: { fontSize: FontSize.xxl, fontWeight: '800', color: '#fff', textAlign: 'center' },
-  subtitle: { fontSize: FontSize.md, color: 'rgba(255,255,255,0.8)', textAlign: 'center' },
-  card: { backgroundColor: Colors.surface, borderRadius: Radius.lg, padding: Spacing.md, gap: Spacing.sm },
-  label: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.textSecondary },
+  title: { fontSize: FontSize.xxl, fontWeight: '800', color: C.onPrimary, textAlign: 'center' },
+  subtitle: { fontSize: FontSize.md, color: C.onPrimary, textAlign: 'center' },
+  card: { backgroundColor: C.surface, borderRadius: Radius.lg, padding: Spacing.md, gap: Spacing.sm },
+  label: { fontSize: FontSize.sm, fontWeight: '700', color: C.textSecondary },
   input: {
-    backgroundColor: Colors.background,
+    backgroundColor: C.background,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: C.border,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm + 2,
     fontSize: FontSize.md,
-    color: Colors.textPrimary,
+    color: C.textPrimary,
   },
-  error: { color: Colors.red, fontSize: FontSize.sm, fontWeight: '600' },
-  btn: { backgroundColor: Colors.primary, borderRadius: Radius.lg, paddingVertical: Spacing.md, alignItems: 'center', marginTop: Spacing.sm },
+  error: { color: C.red, fontSize: FontSize.sm, fontWeight: '600' },
+  btn: { backgroundColor: C.primary, borderRadius: Radius.lg, paddingVertical: Spacing.md, alignItems: 'center', marginTop: Spacing.sm },
   btnBusy: { opacity: 0.7 },
-  btnText: { color: '#fff', fontWeight: '800', fontSize: FontSize.md },
-  note: { fontSize: FontSize.sm, color: 'rgba(255,255,255,0.75)', textAlign: 'center', lineHeight: 20 },
-});
+  btnText: { color: C.onPrimary, fontWeight: '800', fontSize: FontSize.md },
+  note: { fontSize: FontSize.sm, color: C.onPrimary, textAlign: 'center', lineHeight: 20 },
+}));

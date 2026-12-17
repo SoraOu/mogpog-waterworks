@@ -1,20 +1,33 @@
 import { useCallback, useState } from 'react';
 import { Tabs, useRouter } from 'expo-router';
-import { TouchableOpacity, Text } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { Colors } from '../../constants/theme';
+import { Download, House, Settings, Upload, type LucideIcon } from 'lucide-react-native';
+import { useTheme, fontFor } from '../../constants/theme';
 import { getSetting } from '../../db/queries';
 import { useCurrentUser } from '../../lib/auth';
 
-function TabIcon({ emoji, focused }: { emoji: string; focused: boolean }) {
+/** Material 3 navigation bar item: the active one sits in a tinted pill. */
+function TabIcon({ icon: Icon, focused }: { icon: LucideIcon; focused: boolean }) {
+  const C = useTheme();
   return (
-    <Text style={{ fontSize: focused ? 22 : 20, opacity: focused ? 1 : 0.6 }}>
-      {emoji}
-    </Text>
+    <View
+      style={{
+        width: 64,
+        height: 32,
+        borderRadius: 16,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: focused ? C.primaryContainer : 'transparent',
+      }}
+    >
+      <Icon size={24} color={focused ? C.onPrimaryContainer : C.onSurfaceVariant} />
+    </View>
   );
 }
 
 export default function TabLayout() {
+  const C = useTheme();
   const router = useRouter();
   const [readerName, setReaderName] = useState('Mogpog Waterworks');
   // Only the Admin may import (as on the website)
@@ -30,18 +43,20 @@ export default function TabLayout() {
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: Colors.primary,
-        tabBarInactiveTintColor: Colors.textMuted,
+        tabBarActiveTintColor: C.onSurface,
+        tabBarInactiveTintColor: C.onSurfaceVariant,
         tabBarStyle: {
-          backgroundColor: Colors.surface,
-          borderTopColor: Colors.border,
-          height: 60,
-          paddingBottom: 8,
+          backgroundColor: C.surfaceContainer,
+          borderTopWidth: 0,
+          height: 72,
+          paddingTop: 8,
+          paddingBottom: 10,
         },
-        tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
-        headerStyle: { backgroundColor: Colors.primary },
-        headerTintColor: '#fff',
-        headerTitleStyle: { fontWeight: '700' },
+        tabBarLabelStyle: { fontSize: 12, fontFamily: fontFor(500), marginTop: 4 },
+        headerStyle: { backgroundColor: C.background },
+        headerTintColor: C.onSurface,
+        headerTitleStyle: { fontFamily: fontFor(400), fontSize: 22 },
+        headerShadowVisible: false,
       }}
     >
       <Tabs.Screen
@@ -49,15 +64,17 @@ export default function TabLayout() {
         options={{
           title: 'Barangays',
           tabBarLabel: 'Home',
-          tabBarIcon: ({ focused }) => <TabIcon emoji="🏘️" focused={focused} />,
+          tabBarIcon: ({ focused }) => <TabIcon icon={House} focused={focused} />,
           headerTitle: readerName,
           headerRight: () => (
-            <TouchableOpacity
+            <Pressable
               onPress={() => router.push('/settings')}
-              style={{ marginRight: 16 }}
+              accessibilityRole="button"
+              accessibilityLabel="Settings"
+              style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: 4 }}
             >
-              <Text style={{ color: '#fff', fontSize: 20 }}>⚙️</Text>
-            </TouchableOpacity>
+              <Settings size={24} color={C.onSurfaceVariant} />
+            </Pressable>
           ),
         }}
       />
@@ -65,7 +82,7 @@ export default function TabLayout() {
         name="export"
         options={{
           title: 'Export',
-          tabBarIcon: ({ focused }) => <TabIcon emoji="📤" focused={focused} />,
+          tabBarIcon: ({ focused }) => <TabIcon icon={Upload} focused={focused} />,
         }}
       />
       <Tabs.Screen
@@ -73,7 +90,7 @@ export default function TabLayout() {
         options={{
           title: 'Import',
           href: isAdmin ? undefined : null,
-          tabBarIcon: ({ focused }) => <TabIcon emoji="📥" focused={focused} />,
+          tabBarIcon: ({ focused }) => <TabIcon icon={Download} focused={focused} />,
         }}
       />
     </Tabs>
