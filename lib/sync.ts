@@ -6,6 +6,13 @@
 //      (lib/syncRemote.ts, supabase/001_readings.sql). Never to app_data.
 //   3. DELETE REQUESTS: names the reader asked to delete go to the website
 //      Admin (supabase/002_account_requests.sql); their decisions come back.
+//   4. ACCOUNT EDITS: detail changes go to the website (supabase/004_activity_log.sql,
+//      subscriber_edits), applied there without approval. Sent FIRST, before the
+//      download, so the website gets them as soon as possible.
+//   5. ACTIVITY LOG: every action on this phone (db/activity.ts), sent LAST, so
+//      the sync's own log line goes in the same run.
+//
+// Order: edits, download, readings / deletions / delete requests, log.
 //
 // There is no "am I online?" check: the app simply tries. If the server cannot
 // be reached the attempt fails, nothing is lost or marked as sent, and it is
@@ -28,6 +35,13 @@ import {
   removeRequestedAccounts,
 } from '../db/sync';
 import { getSetting, setSetting } from '../db/queries';
+import {
+  finishEdits,
+  getAccountEdits,
+  markAccountsCarried,
+  markEditsSent,
+} from '../db/accountEdits';
+import { cleanupLog, deviceId, getUnsentLog, logActivity, markLogSent } from '../db/activity';
 import { saveTariff } from '../db/schema';
 import { applyWebsiteData, WebsiteImportResult } from '../db/websiteImport';
 import { parseTariff } from './billing';
@@ -169,11 +183,11 @@ function slices(outbox: Outbox): Outbox[] {
   return out;
 }
 
-async function upload(): Promise<SyncResult['upload']> {
+async function upload(earlier: { errors: string[]; sent: number }): Promise<SyncResult['upload']> {
   const remote = getRemote();
   setSetting('sync_last_attempt_at', new Date().toISOString());
-  let sent = 0;
-  const errors: string[] = [];
+  let sent = earlier.sent;
+  const errors: string[] = [...earlier.errors];
   try {
     for (const part of slices(getOutbox())) {
       const res = await remote.push(part);
@@ -181,6 +195,8 @@ async function upload(): Promise<SyncResult['upload']> {
       sent += res.acceptedAccounts.length + res.acceptedReadings.length + res.acceptedDeletionIds.length;
       for (const m of res.errors ?? []) if (!errors.includes(m)) errors.push(m);
     }
+    // accounts travel as edits (step 4): once their edits are sent there is nothing left for them
+    if (remote.isReal) markAccountsCarried();
     const notices = await syncDeleteRequests(errors);
     if (remote.isReal) setSetting('sync_last_success_at', new Date().toISOString());
     setSetting('sync_last_error', errors.join(' '));
@@ -220,11 +236,98 @@ async function syncDeleteRequests(errors: string[]): Promise<string[]> {
   return notices;
 }
 
-// --- both ------------------------------------------------------------------------
+// --- 4. account edits ----------------------------------------------------------------
+/**
+ * Send edits not sent yet, then learn which ones the website has applied (those are
+ * done: the next download brings the new values). Never throws: a failure leaves the
+ * edits waiting, and the download keeps their fields as they are on the phone.
+ */
+async function syncEdits(): Promise<{ errors: string[]; sent: number }> {
+  const out = { errors: [] as string[], sent: 0 };
+  const remote = getRemote();
+  const user = currentUser();
+  if (!remote.isReal || !user) return out;
+  try {
+    // only this login's edits: another reader may not have that barangay (the server refuses)
+    const edits = getAccountEdits(user.id);
+    if (!edits.length) return out;
+    const res = await remote.sendEdits(edits, getSetting('reader_name') || user.name || '', deviceId());
+    markEditsSent(res.sent);
+    finishEdits(res.dropped);
+    out.sent = res.sent.length;
+    out.errors.push(...res.errors);
+
+    // An edit the server accepted is there; one this login cannot see (another
+    // barangay) is simply not in the answer. So a missing edit is never resent:
+    // it waits, and only a status the website set finishes it.
+    const waiting = getAccountEdits(user.id).filter((e) => e.sent);
+    const statuses = await remote.fetchEditStatuses(waiting.map((e) => e.uuid));
+    if (statuses) {
+      const byUuid = new Map(statuses.map((s) => [s.uuid, s.status]));
+      finishEdits(waiting.filter((e) => ['applied', 'skipped', 'undone'].includes(byUuid.get(e.uuid) ?? '')).map((e) => e.uuid));
+    }
+  } catch (e) {
+    out.errors.push(errText(e));
+  }
+  return out;
+}
+
+// --- 5. activity log -------------------------------------------------------------
+const LOG_BATCH = 500;
+
+/** Send this login's log rows, then drop old sent rows. Never throws: unsent rows wait. */
+async function sendLog(): Promise<void> {
+  const remote = getRemote();
+  const user = currentUser();
+  if (!remote.isReal || !user) return;
+  try {
+    const device = deviceId();
+    for (let round = 0; round < 20; round++) {
+      const rows = getUnsentLog(user.id, LOG_BATCH);
+      if (!rows.length) break;
+      const res = await remote.sendLog(rows, device);
+      markLogSent(res.sent, 1);
+      markLogSent(res.refused, 2);
+      if (res.stopped || res.sent.length + res.refused.length < rows.length) break;
+    }
+    cleanupLog();
+  } catch (e) {
+    console.warn('[sync] activity log not sent', e);
+  }
+}
+
+/** Log the sync itself: when asked for by the person, when something moved, or a new error (not every 5 minutes). */
+function logSync(mode: 'always' | 'if-due' | 'never', dl: SyncResult['download'], up: SyncResult['upload']): void {
+  const error = !up.ok ? up.error : dl && !dl.ok ? dl.error : up.refused.join(' ');
+  if (error) {
+    if (getSetting('log_last_sync_error') === error && mode !== 'always') return;
+    setSetting('log_last_sync_error', error);
+    logActivity('sync.fail', { details: { error } });
+    return;
+  }
+  setSetting('log_last_sync_error', '');
+  const downloaded = dl && dl.ok ? dl.result : null;
+  const moved =
+    (up.ok && up.sent > 0) ||
+    (downloaded && (downloaded.created || downloaded.removed || downloaded.readingsAdded)) ||
+    (dl && dl.ok && dl.tariffUpdated);
+  if (mode !== 'always' && !moved) return;
+  logActivity('sync.ok', {
+    details: {
+      sent: up.ok ? up.sent : 0,
+      ...(downloaded
+        ? { created: downloaded.created, removed: downloaded.removed, readingsAdded: downloaded.readingsAdded }
+        : {}),
+      ...(dl && dl.ok && dl.tariffUpdated ? { tariffUpdated: true } : {}),
+    },
+  });
+}
+
+// --- all ---------------------------------------------------------------------------
 let running: Promise<SyncResult> | null = null;
 
 /**
- * Download (when signed in and `download` allows it), then upload.
+ * Send edits, download (when signed in and `download` allows it), upload, send the log.
  * Safe to call any time; a second call while one runs waits for it.
  */
 export function syncNow(opts: { download?: 'always' | 'if-due' | 'never' } = {}): Promise<SyncResult> {
@@ -238,11 +341,14 @@ export function syncNow(opts: { download?: 'always' | 'if-due' | 'never' } = {})
 async function doSync(mode: 'always' | 'if-due' | 'never'): Promise<SyncResult> {
   setState({ running: true });
   try {
+    const edits = await syncEdits();
     let dl: SyncResult['download'] = null;
     const last = getSetting('web_last_download_at');
     const due = !last || Date.now() - new Date(last).getTime() > AUTO_DOWNLOAD_EVERY_MS;
     if (currentUser() && (mode === 'always' || (mode === 'if-due' && due))) dl = await download();
-    const up = await upload();
+    const up = await upload(edits);
+    logSync(mode, dl, up);
+    await sendLog();
     refreshSyncState();
     return { download: dl, upload: up, remaining: state.unsent, notOnWebsite: state.notOnWebsite, serverConnected: getRemote().isReal };
   } finally {

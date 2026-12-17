@@ -40,6 +40,7 @@ export default function RootLayout() {
           <Stack.Screen name="reading/[id]" options={{ title: 'Add Reading' }} />
           <Stack.Screen name="receipt/[id]" options={{ title: 'Receipt' }} />
           <Stack.Screen name="settings/index" options={{ title: 'Settings' }} />
+          <Stack.Screen name="settings/history" options={{ title: 'My history' }} />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="login" options={{ headerShown: false }} />

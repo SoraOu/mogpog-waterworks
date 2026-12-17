@@ -20,6 +20,8 @@ import {
   requestAccountDelete,
   cancelAccountDelete,
 } from '../../db/queries';
+import { logActivity } from '../../db/activity';
+import { EditField, waitingEditFields } from '../../db/accountEdits';
 import { refreshSyncState, syncNow } from '../../lib/sync';
 import { Account, Reading, LineStatus, MeterStatus } from '../../types';
 import StatusDot from '../../components/StatusDot';
@@ -54,6 +56,8 @@ export default function AccountDetailScreen() {
   const [account, setAccount] = useState<Account | null>(null);
   const [readings, setReadings] = useState<Reading[]>([]);
   const [selectedReading, setSelectedReading] = useState<Reading | null>(null);
+  // fields edited here that the website has not applied yet (db/accountEdits.ts)
+  const [waitingFields, setWaitingFields] = useState<EditField[]>([]);
 
   // Edit account modal
   const [showEdit, setShowEdit] = useState(false);
@@ -67,6 +71,7 @@ export default function AccountDetailScreen() {
     const a = getAccount(Number(id));
     setAccount(a);
     setReadings(getReadingsForAccount(Number(id)));
+    setWaitingFields(waitingEditFields(Number(id)));
   }, [id]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
@@ -121,6 +126,7 @@ export default function AccountDetailScreen() {
             text: 'Delete',
             style: 'destructive',
             onPress: () => {
+              logActivity('account.delete', { accountId: Number(id) }); // before, so the name is kept
               deleteAccount(Number(id));
               refreshSyncState();
               router.back();
@@ -225,6 +231,14 @@ export default function AccountDetailScreen() {
             )}
             {account.remarks ? <InfoRow label="Remarks" value={account.remarks} /> : null}
           </View>
+          {waitingFields.length ? (
+            <View style={styles.editWaiting}>
+              <Text style={styles.editWaitingText}>
+                Changed here, not on the website yet: {waitingFields.map((f) => FIELD_LABEL[f]).join(', ')}.
+                It is sent on the next Sync and the website applies it.
+              </Text>
+            </View>
+          ) : null}
           {account.deleteRequestedAt ? (
             <View style={styles.deleteWaiting}>
               <Text style={styles.deleteWaitingText}>⏳ Delete waiting for the office</Text>
@@ -417,6 +431,14 @@ export default function AccountDetailScreen() {
   );
 }
 
+const FIELD_LABEL: Record<EditField, string> = {
+  name: 'name',
+  line: 'line status',
+  meter: 'meter status',
+  remarks: 'remarks',
+  opening: 'opening reading',
+};
+
 function InfoRow({ label, value, valueColor }: { label: string; value: string; valueColor?: string }) {
   return (
     <View style={styles.infoRow}>
@@ -463,6 +485,13 @@ const styles = StyleSheet.create({
   deleteAccountBtn: { marginTop: Spacing.sm, paddingVertical: Spacing.sm, alignItems: 'center' },
   deleteAccountBtnText: { color: Colors.red, fontWeight: '600', fontSize: FontSize.sm },
   deleteWaiting: { marginTop: Spacing.sm, alignItems: 'center' },
+  editWaiting: {
+    marginTop: Spacing.sm,
+    padding: Spacing.sm,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.orangeLight,
+  },
+  editWaitingText: { color: Colors.textPrimary, fontSize: FontSize.sm, lineHeight: 19 },
   deleteWaitingText: { color: Colors.orange, fontWeight: '700', fontSize: FontSize.sm },
   cancelDeleteBtnText: { color: Colors.primary, fontWeight: '600', fontSize: FontSize.sm },
   sectionTitle: { fontSize: FontSize.lg, fontWeight: '700', color: Colors.textPrimary },

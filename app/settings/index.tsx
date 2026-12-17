@@ -13,6 +13,7 @@ import { getSetting, setSetting } from '../../db/queries';
 import { Colors, Spacing, FontSize, Radius } from '../../constants/theme';
 import { ROLE_LABEL, signOut, useCurrentUser } from '../../lib/auth';
 import { countUnsent } from '../../db/sync';
+import { logActivity } from '../../db/activity';
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -46,7 +47,11 @@ export default function SettingsScreen() {
       Alert.alert('Name required', 'Please enter the reader name.');
       return;
     }
+    const before = getSetting('reader_name') ?? '';
     setSetting('reader_name', readerName.trim());
+    if (before !== readerName.trim()) {
+      logActivity('settings.change', { details: { field: 'reader_name', from: before, to: readerName.trim() } });
+    }
     setSaved(true);
     setTimeout(() => {
       setSaved(false);
@@ -66,6 +71,13 @@ export default function SettingsScreen() {
               ? ` · ${user.brgys.length ? user.brgys.join(', ') : 'no barangays assigned yet - ask the Admin'}`
               : ' · all barangays'}
           </Text>
+          <TouchableOpacity
+            style={styles.saveBtn}
+            onPress={() => router.push('/settings/history')}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.saveBtnText}>My history</Text>
+          </TouchableOpacity>
           <TouchableOpacity style={[styles.saveBtn, styles.logoutBtn]} onPress={handleLogout} activeOpacity={0.85}>
             <Text style={styles.saveBtnText}>Log out</Text>
           </TouchableOpacity>

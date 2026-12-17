@@ -65,6 +65,8 @@ export function countUnsent(): {
   requests: number;
   /** Names marked "Delete waiting" (sent or not). */
   waitingDeletes: number;
+  /** Account edits not sent yet. */
+  edits: number;
   total: number;
 } {
   const db = getDb();
@@ -79,8 +81,11 @@ export function countUnsent(): {
     n(`SELECT COUNT(*) AS n FROM accounts WHERE delete_request_uuid IS NOT NULL AND delete_request_sent = 0`) +
     n(`SELECT COUNT(*) AS n FROM request_withdrawals`);
   const waitingDeletes = n(`SELECT COUNT(*) AS n FROM accounts WHERE delete_request_uuid IS NOT NULL`);
+  // account edits not sent yet (db/accountEdits.ts); the account rows they belong to
+  // are already counted in `accounts` until the edit is sent, so not added to the total
+  const edits = n(`SELECT COUNT(*) AS n FROM account_edits WHERE sent = 0`);
   return {
-    accounts, readings, deletions, notOnWebsite, requests, waitingDeletes,
+    accounts, readings, deletions, notOnWebsite, requests, waitingDeletes, edits,
     total: accounts + readings + deletions + requests,
   };
 }

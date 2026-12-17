@@ -222,6 +222,56 @@ export function initDb(): void {
     console.warn('[initDb] Could not create request_withdrawals');
   }
 
+  // Account detail edits and the activity log (supabase/004_activity_log.sql).
+  // account_edits: an edit of a website name, made on this phone, waiting to be
+  //   sent (sent = 0) or waiting for the website to apply it (sent = 1). The row
+  //   is removed once the website has applied or skipped it. Until then the
+  //   download does not overwrite the edited fields (db/websiteImport.ts).
+  //   changes: JSON {field: {from, to}}, fields name/line/meter/remarks/opening,
+  //   line and meter in the website's words (lineToSheet / meterToSheet).
+  // activity_log: every action on this phone, sent to the website on Sync.
+  //   sent: 0 = not sent yet, 1 = sent, 2 = refused by the server (kept here only).
+  //   user_id: the account signed in when it happened (only sent with that login).
+  // Neither table has sync triggers: they are their own outbox.
+  try {
+    database.execSync(`
+      CREATE TABLE IF NOT EXISTS account_edits (
+        uuid TEXT PRIMARY KEY,
+        account_id INTEGER NOT NULL,
+        web_id TEXT NOT NULL,
+        changes TEXT NOT NULL,
+        occurred_at TEXT NOT NULL,
+        sent INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_account_edits_account ON account_edits (account_id);
+
+      CREATE TABLE IF NOT EXISTS activity_log (
+        uuid TEXT PRIMARY KEY,
+        occurred_at TEXT NOT NULL,
+        action TEXT NOT NULL,
+        account_id INTEGER,
+        web_id TEXT,
+        subscriber_name TEXT,
+        barangay TEXT,
+        details TEXT NOT NULL DEFAULT '{}',
+        reader_name TEXT,
+        user_id TEXT,
+        sent INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_activity_log_occurred ON activity_log (occurred_at);
+      CREATE INDEX IF NOT EXISTS idx_activity_log_sent ON activity_log (sent, user_id);
+    `);
+  } catch (e) {
+    console.warn('[initDb] Could not create account_edits / activity_log', e);
+  }
+  // account_edits.user_id: the login that made the edit; it is sent only with that
+  // login (another reader may not have the barangay). NULL = made before this column.
+  try {
+    database.execSync(`ALTER TABLE account_edits ADD COLUMN user_id TEXT`);
+  } catch {
+    // column already exists, ignore
+  }
+
   addSyncTracking(database);
 
   // After the sync triggers exist, so recalculated amounts are marked to be sent.

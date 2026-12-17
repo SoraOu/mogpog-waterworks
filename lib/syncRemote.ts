@@ -8,6 +8,8 @@
 // (supabase/001_readings.sql), never to the website's app_data.
 // ---------------------------------------------------------------------------
 import type { DeleteRequest, Outbox, PendingReading, ServerRequest } from '../db/sync';
+import type { PendingEdit } from '../db/accountEdits';
+import type { LogRow } from '../db/activity';
 import { getAccessToken } from './auth';
 import { request, ServerRefused, SUPABASE_KEY } from './website';
 
@@ -32,6 +34,28 @@ export interface SyncRemote {
   sendDeleteRequests(requests: DeleteRequest[], withdrawals: string[], senderName: string): Promise<RequestsResult>;
   /** Every request on the server for these subscribers (to learn the Admin's decisions). */
   fetchRequests(webIds: string[]): Promise<ServerRequest[]>;
+  /** Send account edits not sent yet. Throws when the server cannot be reached. */
+  sendEdits(edits: PendingEdit[], readerName: string, deviceId: string): Promise<EditsResult>;
+  /** The website's status of these edits; null when it could not be read (they just wait). */
+  fetchEditStatuses(uuids: string[]): Promise<{ uuid: string; status: string }[] | null>;
+  /** Send activity log rows. Throws when the server cannot be reached. */
+  sendLog(rows: LogRow[], deviceId: string): Promise<LogResult>;
+}
+
+export interface EditsResult {
+  /** Edits the server has now. */
+  sent: string[];
+  /** Edits the server will never take (subscriber gone, field refused): drop them. */
+  dropped: string[];
+  errors: string[];
+}
+
+export interface LogResult {
+  sent: string[];
+  /** Rows the server refused one by one: never resent. */
+  refused: string[];
+  /** The server cannot take the log now (not ready, login refused): try again later. */
+  stopped: boolean;
 }
 
 export interface RequestsResult {
@@ -79,6 +103,20 @@ export class PretendServer implements SyncRemote {
   async fetchRequests(): Promise<ServerRequest[]> {
     return [];
   }
+
+  async sendEdits(): Promise<EditsResult> {
+    if (this.opts.offline) throw new Error('No internet connection');
+    return { sent: [], dropped: [], errors: [] };
+  }
+
+  async fetchEditStatuses(): Promise<{ uuid: string; status: string }[] | null> {
+    return null;
+  }
+
+  async sendLog(): Promise<LogResult> {
+    if (this.opts.offline) throw new Error('No internet connection');
+    return { sent: [], refused: [], stopped: true };
+  }
 }
 
 /** Supabase error code from 001_readings.sql: the subscriber is not in the website's list. */
@@ -89,7 +127,9 @@ const NOT_ON_WEBSITE = 'P0002';
  * - Readings are upserted by uuid. The server keeps the newer one (by updated_at),
  *   sets the barangay from the website's list and refuses other barangays.
  * - Readings of accounts that are only on this phone (no web_id) are not sent.
- * - Accounts are not uploaded: the website owns subscriber details. They are only marked sent.
+ * - Accounts are not uploaded: the website owns subscriber details. A change made on the
+ *   phone travels as an edit (sendEdits, table subscriber_edits) that the website applies.
+ *   push() therefore accepts no accounts; lib/sync.ts marks them once their edits are sent.
  * - Deleting a name is a request to the website Admin (sendDeleteRequests), never a direct delete.
  * - A deleted reading is marked with deleted_at on the server (nothing is erased there).
  */
@@ -120,7 +160,7 @@ export class SupabaseRemote implements SyncRemote {
     }
 
     return {
-      acceptedAccounts: outbox.accounts.map(({ uuid, updatedAt }) => ({ uuid, updatedAt })),
+      acceptedAccounts: [], // nothing was sent for them (see sendEdits and markAccountsCarried)
       acceptedReadings,
       acceptedDeletionIds,
       errors: errors.length ? errors : undefined,
@@ -175,6 +215,138 @@ export class SupabaseRemote implements SyncRemote {
     );
     if (!res.ok) return []; // not ready yet (404) or refused: the requests just keep waiting
     return (await res.json()) as ServerRequest[];
+  }
+
+  /**
+   * Account edits go to `subscriber_edits` (supabase/004_activity_log.sql). A resend of
+   * one the server has is ignored. The server sets the barangay and name from the
+   * website's list, refuses other barangays, other fields and subscribers it does not have.
+   */
+  async sendEdits(edits: PendingEdit[], readerName: string, deviceId: string): Promise<EditsResult> {
+    const out: EditsResult = { sent: [], dropped: [], errors: [] };
+    const todo = edits.filter((e) => !e.sent);
+    if (!todo.length) return out;
+    const token = await getAccessToken();
+    const headers = { ...this.headers(token), Prefer: 'resolution=ignore-duplicates,return=minimal' };
+    for (const e of todo) {
+      const res = await request('/rest/v1/subscriber_edits?on_conflict=uuid', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          uuid: e.uuid,
+          web_id: e.webId,
+          brgy: '',
+          name: '',
+          changes: e.changes,
+          occurred_at: e.occurredAt,
+          reader_name: readerName || null,
+          device_id: deviceId || null,
+        }),
+      });
+      if (res.ok) {
+        out.sent.push(e.uuid);
+        continue;
+      }
+      const body = await this.body(res);
+      if (body.code === NOT_ON_WEBSITE) {
+        out.dropped.push(e.uuid); // the name is removed here on the next download
+      } else if (body.code === '22023') {
+        out.dropped.push(e.uuid);
+        const msg = `The website refused a change: ${body.message ?? 'not allowed'}.`;
+        if (!out.errors.includes(msg)) out.errors.push(msg);
+      } else if (this.editRefused(res, body, out.errors)) {
+        return out; // whole server problem: stop
+      }
+    }
+    return out;
+  }
+
+  async fetchEditStatuses(uuids: string[]): Promise<{ uuid: string; status: string }[] | null> {
+    if (!uuids.length) return [];
+    const token = await getAccessToken();
+    const out: { uuid: string; status: string }[] = [];
+    for (let i = 0; i < uuids.length; i += 100) {
+      const list = uuids.slice(i, i + 100).join(',');
+      const res = await request(
+        `/rest/v1/subscriber_edits?select=uuid,status&uuid=in.(${encodeURIComponent(list)})`,
+        { method: 'GET', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${token}` } }
+      );
+      if (!res.ok) return null; // not ready yet or refused: the edits just keep waiting
+      out.push(...((await res.json()) as { uuid: string; status: string }[]));
+    }
+    return out;
+  }
+
+  /**
+   * Activity log rows go to `activity_log`, all at once; if the server refuses the
+   * batch, one by one so one bad row does not block the rest. A resend is ignored.
+   * A log the server cannot take yet (table missing, login refused) waits silently.
+   */
+  async sendLog(rows: LogRow[], deviceId: string): Promise<LogResult> {
+    const out: LogResult = { sent: [], refused: [], stopped: false };
+    if (!rows.length) return out;
+    const token = await getAccessToken();
+    const headers = { ...this.headers(token), Prefer: 'resolution=ignore-duplicates,return=minimal' };
+    const json = (r: LogRow) => {
+      let details: unknown = {};
+      try {
+        details = JSON.parse(r.details);
+      } catch {
+        // keep {}
+      }
+      return {
+        uuid: r.uuid,
+        occurred_at: r.occurredAt,
+        action: r.action,
+        web_id: r.webId,
+        subscriber_name: r.subscriberName,
+        details,
+        reader_name: r.readerName,
+        device_id: deviceId || null,
+      };
+    };
+    const post = (list: LogRow[]) =>
+      request('/rest/v1/activity_log?on_conflict=uuid', { method: 'POST', headers, body: JSON.stringify(list.map(json)) });
+    const whole = (s: number) => s === 401 || s === 404 || s >= 500;
+
+    const res = await post(rows);
+    if (res.ok) {
+      out.sent = rows.map((r) => r.uuid);
+      return out;
+    }
+    if (whole(res.status)) {
+      out.stopped = true;
+      return out;
+    }
+    for (const r of rows) {
+      const one = await post([r]);
+      if (one.ok) out.sent.push(r.uuid);
+      else if (whole(one.status)) {
+        out.stopped = true;
+        return out;
+      } else out.refused.push(r.uuid);
+    }
+    return out;
+  }
+
+  /** A refused account edit: add a message. Returns true when the whole server refuses (stop trying). */
+  private editRefused(res: Response, body: { code?: string }, errors: string[]): boolean {
+    let msg: string;
+    let stop = false;
+    if (res.status === 401) {
+      msg = 'The website refused this login. Sign out and sign in again.';
+      stop = true;
+    } else if (res.status === 404 || body.code === '42P01' || body.code === 'PGRST205') {
+      msg = 'The website is not ready for account changes yet.';
+      stop = true;
+    } else if (res.status === 403 || body.code === '42501') {
+      msg = 'This account may not change names in that barangay.';
+    } else {
+      msg = `The website refused an account change (error ${res.status}).`;
+      stop = res.status >= 500;
+    }
+    if (!errors.includes(msg)) errors.push(msg);
+    return stop;
   }
 
   private async body(res: Response): Promise<{ code?: string; message?: string }> {

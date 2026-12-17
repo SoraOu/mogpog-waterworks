@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { captureRef } from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
 import { getAccount, getReading } from '../../db/queries';
+import { logActivity } from '../../db/activity';
 import { billingStatus } from '../../lib/billing';
 import Receipt, { ReceiptData } from '../../components/Receipt';
 import { Account, Reading } from '../../types';
@@ -88,6 +89,12 @@ export default function ReceiptScreen() {
         return;
       }
       await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: 'Share receipt' });
+      if (reading) {
+        logActivity('receipt.share', {
+          accountId: reading.accountId,
+          details: { month: reading.month, amount: reading.amount },
+        });
+      }
     } catch (e) {
       console.error(e);
       Alert.alert('Could not create the receipt image', String(e));

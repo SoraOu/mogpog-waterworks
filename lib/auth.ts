@@ -14,6 +14,7 @@
 // ---------------------------------------------------------------------------
 import { useSyncExternalStore } from 'react';
 import { getSetting, setSetting } from '../db/queries';
+import { logActivity } from '../db/activity';
 import { AuthTokens, Offline, refreshTokens, ServerRefused, signInWithPassword } from './website';
 
 export type Role = 'admin' | 'reader' | 'maint';
@@ -111,11 +112,13 @@ export async function signIn(email: string, password: string): Promise<AuthUser>
   }
   save(s);
   if (!getSetting('reader_name')?.trim()) setSetting('reader_name', s.user.name);
+  logActivity('auth.login', { details: { role: s.user.role } });
   return s.user;
 }
 
 /** Forget the login on this phone. Readings stay on the phone. */
 export function signOut(): void {
+  if (load()) logActivity('auth.logout'); // while still signed in, so the line belongs to this login
   save(null);
 }
 

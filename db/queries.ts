@@ -2,6 +2,9 @@ import { getDb, SQL_NOW, SQL_UUID } from './schema';
 import { Account, Barangay, Reading, ImportLog, StatusColor } from '../types';
 import { billingStatus } from '../lib/billing';
 import { scopeSql } from './scope';
+import { logActivity } from './activity';
+import { AccountChanges, queueAccountEdit } from './accountEdits';
+import { lineToSheet, meterToSheet } from '../excel/format';
 
 // --- Settings ------------------------------------------------------------
 export function getSetting(key: string): string | null {
@@ -248,12 +251,24 @@ export function getAccount(accountId: number): Account | null {
 }
 
 export function updateAccountStatus(accountId: number, lineStatus: string, meterStatus: string): void {
-  const db = getDb();
-  db.runSync('UPDATE accounts SET line_status = ?, meter_status = ? WHERE id = ?', [lineStatus, meterStatus, accountId]);
+  const a = getDb().getFirstSync<{ subscriber_name: string; previous_reading: number | null }>(
+    'SELECT subscriber_name, previous_reading FROM accounts WHERE id = ?',
+    [accountId]
+  );
+  if (!a) return;
+  // same path as the edit screen, so the change also goes to the website
+  updateAccountDetails(accountId, {
+    subscriberName: a.subscriber_name,
+    lineStatus,
+    meterStatus,
+    previousReading: a.previous_reading,
+  });
 }
 
 // `previousReading` here is the account's OPENING reading (used only for the
 // first month that has no earlier reading). `remarks` is left alone when omitted.
+// A name that is on the website also gets an edit queued for the website
+// (db/accountEdits.ts; applied there without approval), and every edit is logged.
 export function updateAccountDetails(accountId: number, params: {
   subscriberName: string;
   lineStatus: string;
@@ -262,27 +277,59 @@ export function updateAccountDetails(accountId: number, params: {
   remarks?: string | null;
 }): void {
   const db = getDb();
-  const old = db.getFirstSync<{ previous_reading: number | null }>(
-    'SELECT previous_reading FROM accounts WHERE id = ?',
+  const old = db.getFirstSync<{
+    subscriber_name: string;
+    line_status: string;
+    meter_status: string;
+    previous_reading: number | null;
+    remarks: string | null;
+    web_id: string | null;
+  }>(
+    'SELECT subscriber_name, line_status, meter_status, previous_reading, remarks, web_id FROM accounts WHERE id = ?',
     [accountId]
   );
+  if (!old) return;
 
-  db.runSync(
-    'UPDATE accounts SET subscriber_name = ?, line_status = ?, meter_status = ?, previous_reading = ? WHERE id = ?',
-    [params.subscriberName, params.lineStatus, params.meterStatus, params.previousReading, accountId]
-  );
-  if (params.remarks !== undefined) {
-    db.runSync('UPDATE accounts SET remarks = ? WHERE id = ?', [params.remarks, accountId]);
+  // What changed, in the website's words (its lists keep line / meter status in capitals)
+  const changes: AccountChanges = {};
+  if (old.subscriber_name !== params.subscriberName) {
+    changes.name = { from: old.subscriber_name, to: params.subscriberName };
   }
+  if (old.line_status !== params.lineStatus) {
+    changes.line = { from: lineToSheet(old.line_status), to: lineToSheet(params.lineStatus) };
+  }
+  if (old.meter_status !== params.meterStatus) {
+    changes.meter = { from: meterToSheet(old.meter_status), to: meterToSheet(params.meterStatus) };
+  }
+  if ((old.previous_reading ?? null) !== params.previousReading) {
+    changes.opening = { from: old.previous_reading ?? null, to: params.previousReading };
+  }
+  if (params.remarks !== undefined && (old.remarks ?? null) !== params.remarks) {
+    changes.remarks = { from: old.remarks ?? null, to: params.remarks };
+  }
+  if (!Object.keys(changes).length) return;
 
-  if ((old?.previous_reading ?? null) !== params.previousReading) {
+  db.withTransactionSync(() => {
+    db.runSync(
+      'UPDATE accounts SET subscriber_name = ?, line_status = ?, meter_status = ?, previous_reading = ? WHERE id = ?',
+      [params.subscriberName, params.lineStatus, params.meterStatus, params.previousReading, accountId]
+    );
+    if (params.remarks !== undefined) {
+      db.runSync('UPDATE accounts SET remarks = ? WHERE id = ?', [params.remarks, accountId]);
+    }
+    if (old.web_id) queueAccountEdit(accountId, old.web_id, changes);
+  });
+
+  if (changes.opening) {
     rechainAfter(accountId, '');
   }
+  logActivity('account.edit', { accountId, details: { changes, onWebsite: !!old.web_id } });
 }
 
 export function deleteAccount(accountId: number): void {
   const db = getDb();
   db.runSync('DELETE FROM readings WHERE account_id = ?', [accountId]);
+  db.runSync('DELETE FROM account_edits WHERE account_id = ?', [accountId]);
   db.runSync('DELETE FROM accounts WHERE id = ?', [accountId]);
 }
 
@@ -307,11 +354,12 @@ export function removeAccountLocally(accountId: number): void {
 
 /** Ask the website Admin to delete this subscriber. The name stays until the Admin approves. */
 export function requestAccountDelete(accountId: number): void {
-  getDb().runSync(
+  const res = getDb().runSync(
     `UPDATE accounts SET delete_request_uuid = ${SQL_UUID}, delete_requested_at = ${SQL_NOW}, delete_request_sent = 0
      WHERE id = ? AND web_id IS NOT NULL AND delete_request_uuid IS NULL`,
     [accountId]
   );
+  if (res.changes) logActivity('account.delete_request', { accountId });
 }
 
 /** Cancel a delete request. If the server already has it, it is withdrawn on the next Sync. */
@@ -328,6 +376,7 @@ export function cancelAccountDelete(accountId: number): void {
       [accountId]
     );
   });
+  logActivity('account.delete_cancel', { accountId });
 }
 
 export function getAllBarangayNames(): { id: number; name: string }[] {
@@ -402,10 +451,14 @@ export function saveReading(params: {
   notes: string | null;
   recordedBy: string | null;
   dateRecorded?: string | null;
-}): void {
+}, action?: string): void {
   const db = getDb();
   const now = params.dateRecorded ?? new Date().toISOString();
   const amount = amountToStore(params.accountId, params.consumption, params.presentReading, params.remark);
+  const before = db.getFirstSync<{ present_reading: number | null; remark: string | null }>(
+    'SELECT present_reading, remark FROM readings WHERE account_id = ? AND month = ?',
+    [params.accountId, params.month]
+  );
 
   db.runSync(`
     INSERT INTO readings (account_id, month, previous_reading, present_reading, consumption, amount, remark, notes, recorded_by, date_recorded)
@@ -433,12 +486,34 @@ export function saveReading(params: {
   ]);
 
   rechainAfter(params.accountId, params.month);
+  logActivity(action ?? (before ? 'reading.edit' : 'reading.save'), {
+    accountId: params.accountId,
+    details: {
+      month: params.month,
+      previous: params.previousReading,
+      present: params.presentReading,
+      consumption: params.consumption,
+      amount,
+      remark: params.remark,
+      ...(before ? { before: { present: before.present_reading, remark: before.remark } } : {}),
+    },
+  });
 }
 
 export function deleteReading(accountId: number, month: string): void {
   const db = getDb();
+  const before = db.getFirstSync<{ present_reading: number | null; remark: string | null }>(
+    'SELECT present_reading, remark FROM readings WHERE account_id = ? AND month = ?',
+    [accountId, month]
+  );
   db.runSync('DELETE FROM readings WHERE account_id = ? AND month = ?', [accountId, month]);
   rechainAfter(accountId, month);
+  if (before) {
+    logActivity('reading.delete', {
+      accountId,
+      details: { month, present: before.present_reading, remark: before.remark },
+    });
+  }
 }
 
 export function markNoReading(accountId: number, month: string, recordedBy: string | null): void {
@@ -451,7 +526,7 @@ export function markNoReading(accountId: number, month: string, recordedBy: stri
     remark: 'No reading',
     notes: null,
     recordedBy,
-  });
+  }, 'reading.no_reading');
 }
 
 // Years that have at least one saved reading (newest first), for the export year picker.
@@ -470,6 +545,7 @@ export function logImport(filename: string, accountsLoaded: number, fileHash: st
     'INSERT INTO import_log (filename, imported_at, accounts_loaded, file_hash) VALUES (?, ?, ?, ?)',
     [filename, new Date().toISOString(), accountsLoaded, fileHash]
   );
+  logActivity('import.run', { details: { filename, accounts: accountsLoaded } });
 }
 
 export function getImportLog(): ImportLog[] {

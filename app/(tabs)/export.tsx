@@ -20,6 +20,7 @@ import {
   getReadingYears,
   currentMonth,
 } from '../../db/queries';
+import { logActivity } from '../../db/activity';
 import { buildOfficialWorkbook } from '../../excel/exportWorkbook';
 import { bytesToBase64 } from '../../excel/base64';
 import { encryptForAdmin, adminKeyFingerprint, AdminKeyError } from '../../lib/exportCrypto';
@@ -95,6 +96,9 @@ export default function ExportScreen() {
       await Sharing.shareAsync(path, {
         mimeType: ENC_MIME,
         dialogTitle: barangay ? `Export – ${barangay.name}` : 'Export – All Barangays',
+      });
+      logActivity('export.run', {
+        details: { year: selectedYear, barangay: barangay?.name ?? 'All', accounts: accounts.length },
       });
     } catch (e) {
       console.error(e);

@@ -20,10 +20,14 @@
 //     Never when the list is empty or unreadable, so a failed download
 //     cannot wipe the phone. Nothing is sent to the server for these.
 //   * What came from the website is marked 'synced' (it is already there).
+//   * Exception to "website wins" (decided 2026-12-17): a field edited on this
+//     phone keeps the phone's value until the website has applied the edit
+//     (db/accountEdits.ts), so a download cannot put the old value back first.
 // ---------------------------------------------------------------------------
 import { getDb } from './schema';
 import { rechainAccount } from './officialImport';
 import { removeAccountLocally } from './queries';
+import { protectedFields } from './accountEdits';
 import { brgyKey, inScope } from './scope';
 import { MONTH_NAMES, monthNumber, norm, sheetToLine, sheetToMeter, sheetToType, squash } from '../excel/format';
 
@@ -88,6 +92,7 @@ export function applyWebsiteData(municipal: unknown, cards: unknown): WebsiteImp
     }
     const touched: number[] = [];
     const addedReadingIds: number[] = [];
+    const waiting = protectedFields();
 
     for (const r of list) {
       const webId = text(r.id);
@@ -142,6 +147,20 @@ export function applyWebsiteData(municipal: unknown, cards: unknown): WebsiteImp
         accountId = db.getFirstSync<{ id: number }>('SELECT last_insert_rowid() AS id')!.id;
         result.created++;
       } else {
+        // fields with an edit still waiting for the website keep the phone's value
+        const keep = waiting.get(accountId);
+        if (keep?.size) {
+          const mine = db.getFirstSync<{ subscriber_name: string; line_status: string; meter_status: string; remarks: string | null }>(
+            'SELECT subscriber_name, line_status, meter_status, remarks FROM accounts WHERE id = ?',
+            [accountId]
+          );
+          if (mine) {
+            if (keep.has('name')) fields[1] = mine.subscriber_name;
+            if (keep.has('line')) fields[3] = mine.line_status;
+            if (keep.has('meter')) fields[4] = mine.meter_status;
+            if (keep.has('remarks')) fields[8] = mine.remarks;
+          }
+        }
         db.runSync(
           `UPDATE accounts SET barangay_id = ?, subscriber_name = ?, type = ?, line_status = ?, meter_status = ?,
              year_last_payment = ?, month_last_payment = ?, remaining_balance = ?, remarks = ?, web_id = ?
@@ -162,7 +181,7 @@ export function applyWebsiteData(municipal: unknown, cards: unknown): WebsiteImp
           'SELECT COUNT(*) AS n FROM readings WHERE account_id = ? AND month < ? AND present_reading IS NOT NULL',
           [accountId, first.month]
         )?.n;
-        if (opening !== null && !earlier) {
+        if (opening !== null && !earlier && !waiting.get(accountId)?.has('opening')) {
           db.runSync('UPDATE accounts SET previous_reading = ? WHERE id = ?', [opening, accountId]);
         }
       }
