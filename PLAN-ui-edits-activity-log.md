@@ -1,14 +1,21 @@
 # Plan: new look (Material 3 tonal), account edits that reach the website, activity log
 
 Status: decided with the owner 2026-12-17.
-Built 2026-12-17: SQL `004` (run on Supabase, check script passed); phone side of
-parts B and C (type check passes; not yet tested on a phone). Website side and
-part A built 2026-12-17 (type check passes; installed on the
-owner's phone, not yet checked on it): M3 tonal colors with dark mode (follows the
-phone) and sunlight mode, Roboto bundled (assets/fonts, one file per weight, applied
-by `makeStyles`), lucide icons instead of emoji, Home / Barangay / Account / Read
-meter as in the mockup, Meter drop icon and navy splash. The website side of part B
-and C is not built yet.
+Built 2026-12-17, all three parts:
+- SQL `004` (run on Supabase, check script passed).
+- Phone, parts B and C: tested on the owner's phone.
+- Phone, part A: M3 tonal colors with dark mode (follows the phone) and sunlight
+  mode, Roboto bundled (assets/fonts, one file per weight, applied by `makeStyles`),
+  lucide icons instead of emoji, every screen moved to the M3 look and color names,
+  Meter drop icon and navy splash. Checked on the owner's phone.
+- Website, parts B and C (`admin-system` branch `phone-edits-activity-log`, not on
+  `main` yet): `js/phone-edits.js` applies phone edits on every Admin page, shows
+  them in the bell with Undo and logs `website.apply_edit` / `website.undo_edit` /
+  `website.skip_edit`; `activity.html` is the Activity Log page (everything, and
+  account changes with Undo; filters, pages of 100, CSV, clock warning). Not yet
+  tried in a browser signed in as an Admin.
+- SQL `005_staff_directory.sql` (not run yet): lets the website show the login's
+  name instead of the name typed on the phone.
 Repos: `mogpog-waterworks` (phone app, branch `offline-sync`) and `admin-system` (website).
 Order of work: part B (edits) and C (log) first, then part A (new look). Section 9.
 
